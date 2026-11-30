@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { RotateCw, X } from 'lucide-react';
+import { useMatchStore } from '../game/match/store';
 import {
 	appUpdateManager,
 	formatVersionLabel,
@@ -7,9 +8,8 @@ import {
 	type AppUpdateState,
 } from '../lib/appUpdateManager';
 
-function isLiveMatchRoute(): boolean {
-	if (typeof window === 'undefined') return false;
-	return /^#\/(game|multiplayer)\b/i.test(window.location.hash);
+function readRouteHash(): string {
+	return typeof window === 'undefined' ? '' : window.location.hash;
 }
 
 function formatBuildTime(builtAt: string | null): string | null {
@@ -215,10 +215,13 @@ export const AppUpdateToast: React.FC = () => {
 		appUpdateManager.getSnapshot,
 		appUpdateManager.getSnapshot,
 	);
-	const [inLiveMatch, setInLiveMatch] = useState<boolean>(isLiveMatchRoute);
+	const [routeHash, setRouteHash] = useState(readRouteHash);
+	const hasActiveMatch = useMatchStore((match) => match.activeMatch !== null);
+	const inLiveMatch = /^#\/game\b/i.test(routeHash)
+		|| (hasActiveMatch && /^#\/multiplayer\b/i.test(routeHash));
 
 	useEffect(() => {
-		const handleHashChange = () => setInLiveMatch(isLiveMatchRoute());
+		const handleHashChange = () => setRouteHash(readRouteHash());
 		window.addEventListener('hashchange', handleHashChange);
 		return () => window.removeEventListener('hashchange', handleHashChange);
 	}, []);
