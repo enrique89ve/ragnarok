@@ -455,9 +455,9 @@ Triggered by `useWireSync.ts:166-251` (effect dependent on
 1. Each peer generates a 32-byte salt and sends
    `{ type: 'seed_commit', commitment: SHA256(salt) }`
    (`useWireSync.ts:194-199`).
-2. Each peer also sends `version_check` (build hash) and `wasm_hash_check`
-   (game-engine WASM hash) for transparency. WASM mismatch disconnects
-   immediately (`useWireSync.ts:361-372`); build mismatch only warns.
+2. Each peer sends `version_check` (build hash) and `wasm_hash_check`
+   (game-engine WASM hash). BattleReady requires an exact build match.
+   A build mismatch cancels setup without a result. A WASM mismatch disconnects.
 3. Each peer sends `army_announcement` (chess portraits) and a cards-deck
    announcement (hero class, card ids, NFT levels). In shared-network mode,
    the peer derives source-aware ownership claims from that exact deck and
@@ -607,7 +607,7 @@ The relay whitelist (`server/routes/p2pRelay.ts:47-69`) MUST stay in sync.
 |---|---|---|---|
 | `seed_commit` | both | both | Phase 2: commit to a salt |
 | `seed_reveal` | both | both | Phase 2: reveal salt + Hive username |
-| `version_check` | both | both | Phase 2: build-hash diagnostic |
+| `version_check` | both | both | Phase 2: exact build-hash check required for BattleReady |
 | `wasm_hash_check` | both | both | Phase 2: engine-hash check (disconnect on mismatch) |
 | `battle_ready_v1` | both | both | Phase 2: bilateral match, engine, ruleset, loadout, and initial-state proof; game start stays blocked until both proofs agree |
 | `army_announcement` | both | both | Phase 2: announce selected chess army |
@@ -1153,7 +1153,7 @@ the `tc` CID; the chain only carries enough to verify integrity.
 | Failure | Detection | Response |
 |---|---|---|
 | WASM-engine version mismatch | `wasm_hash_check` envelope | Disconnect immediately (both peers know) |
-| Build-hash mismatch | `version_check` envelope | Toast warning, continue (not a slash) |
+| Build-hash mismatch | `version_check` envelope | Cancel setup without a result and prompt players to check for updates |
 | Seed commitment mismatch | `seed_reveal` validation | Disconnect; possible cheating |
 | Pre-battle BattleReady mismatch | `battle_ready_v1` proof compare | `setup_state_mismatch`: cancel, no winner/loser, no slash |
 | State hash mismatch (cards) | `hash_check` from host after `battle`, with matching Cards revision and command sequence | One signed-transcript replay request; a repeated mismatch hard-pauses the session. A checksum mismatch alone is not slash evidence. Ignored while the Cards revision is not comparable or during `pre_battle`. |

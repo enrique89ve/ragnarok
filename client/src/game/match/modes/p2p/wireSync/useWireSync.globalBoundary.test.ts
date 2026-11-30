@@ -34,6 +34,18 @@ import {
 import { resolveP2PMatchPauseView } from '../../../../p2p/p2pMatchPauseView';
 
 describe('useWireSync global dependency boundary', () => {
+	it('requires a matching build before sending or accepting BattleReady', () => {
+		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'useWireSync.ts'), 'utf8');
+		const outgoing = source.slice(source.indexOf('const hasInitialGameState'), source.indexOf('// Detect when connection closes'));
+		const versionProbe = source.slice(source.indexOf("case 'version_check':"), source.indexOf("case 'battle_ready_v1':"));
+		const incoming = source.slice(source.indexOf("case 'battle_ready_v1':"), source.indexOf("case 'wasm_hash_check':"));
+
+		expect(outgoing).toMatch(/if \(!peerBuildVerified \|\| peerBuildHashRef\.current !== getCurrentBuildHash\(\)\) return undefined;[\s\S]*type: 'battle_ready_v1'/);
+		expect(versionProbe).toContain('data.buildHash === myHash');
+		expect(versionProbe).toContain("quarantineP2PSession('client_build_mismatch')");
+		expect(incoming).toMatch(/if \(peerBuildHashRef\.current !== getCurrentBuildHash\(\)\) \{\s*quarantineP2PSession\('client_build_unverified'\);\s*break;[\s\S]*remote: remoteProof/);
+	});
+
 	it('does not reach the combat store through globalThis', () => {
 		const sourcePath = join(dirname(fileURLToPath(import.meta.url)), 'useWireSync.ts');
 		const source = readFileSync(sourcePath, 'utf8');

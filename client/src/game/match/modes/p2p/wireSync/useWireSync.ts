@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { GameEventBus } from '../../../../../core/events/GameEventBus';
 import { usePeerStore } from '../../../../stores/peerStore';
 import { useMatchStore } from '../../../store';
@@ -58,6 +58,7 @@ import {
 	shouldCompareHashBeacon,
 	shouldEmitHashBeacon,
 } from '../../../../p2p/p2pIntegrityPolicy';
+import { appUpdateManager, getCurrentBuildHash } from '../../../../../lib/appUpdateManager';
 import {
 	snapshotLocalCardsDeck,
 	savedDecksStorageKey,
@@ -199,8 +200,6 @@ function buildPokerGameplayCommand(input: {
 
 export type { GameCommandEnvelope, WireGameCommand } from '../../../../hooks/p2pEnvelope';
 export type { P2PMessage } from '../../../../p2p/messages';
-
-declare const __BUILD_HASH__: string;
 
 const P2P_INTEGRITY_PAUSED_MESSAGE = 'Game integrity diverged. Actions are paused until the match is left.';
 const PRE_BATTLE_CARDS_DELIVERY_ATTEMPTS = 3;
@@ -617,6 +616,8 @@ export function useWireSync() {
 	// contiguous even when actions are clicked faster than WebCrypto responds.
 	const localCommandSignChainRef = useRef<Promise<void>>(Promise.resolve());
 	const committedCardsCheckpointRef = useRef<CommittedCheckpoint | null>(null);
+	const peerBuildHashRef = useRef<string | null>(null);
+	const [peerBuildVerified, setPeerBuildVerified] = useState(false);
 	const sentCardsCommandHistoryRef = useRef<GameCommandEnvelope[]>([]);
 	const sentPokerActionHistoryRef = useRef<Array<Extract<P2PMessage, { type: 'poker_action' }>>>([]);
 	const desyncRecoveryRef = useRef(CLEAN_DESYNC_RECOVERY_LEDGER);
@@ -1083,6 +1084,8 @@ export function useWireSync() {
 			sentCardsCommandHistoryRef.current = [];
 			sentPokerActionHistoryRef.current = [];
 			committedCardsCheckpointRef.current = null;
+			peerBuildHashRef.current = null;
+			setPeerBuildVerified(false);
 			pendingPokerRewardCommitsRef.current.clear();
 			desyncRecoveryRef.current = CLEAN_DESYNC_RECOVERY_LEDGER;
 			lastIncomingChessSeqRef.current = -1;
@@ -1183,8 +1186,7 @@ export function useWireSync() {
 						});
 					}
 				});
-				const hash = typeof __BUILD_HASH__ !== 'undefined' ? __BUILD_HASH__ : 'dev';
-				send({ type: 'version_check', buildHash: hash });
+				send({ type: 'version_check', buildHash: getCurrentBuildHash() });
 				const logicalClock = usePeerStore.getState().battleLifecycle?.logicalClock;
 				const fromCanonicalOrder = logicalClock?.canonicalOrder ?? 0;
 				const domainRequests: Array<{
@@ -1251,8 +1253,7 @@ export function useWireSync() {
 				if (isActiveConnection()) send({ type: 'seed_commit', commitment });
 			});
 
-			const hash = typeof __BUILD_HASH__ !== 'undefined' ? __BUILD_HASH__ : 'dev';
-			send({ type: 'version_check', buildHash: hash });
+			send({ type: 'version_check', buildHash: getCurrentBuildHash() });
 
 			// Announce our selected army so the opponent can render hero portraits
 			// and both peers can seed chess piece ids. Without this both sides
@@ -1397,6 +1398,7 @@ export function useWireSync() {
 			battleReadyDebugRef.current = null;
 			return undefined;
 		}
+		if (!peerBuildVerified || peerBuildHashRef.current !== getCurrentBuildHash()) return undefined;
 		const matchId = matchIdRef.current;
 		if (!matchId || battleReadySentMatchRef.current === matchId) return undefined;
 		const quickMatchCommitted = useMatchmakingStore.getState().matchCommitted;
@@ -1443,7 +1445,7 @@ export function useWireSync() {
 				};
 				const initialStateRoot = computeInitialMatchRoot(rootInput);
 				if (!initialStateRoot) throw new Error('Initial game state root is empty');
-				if (cancelled || !isCurrentConnectedMatch(matchId)) return;
+				if (cancelled || !isCurrentConnectedMatch(matchId) || peerBuildHashRef.current !== getCurrentBuildHash()) return;
 
 				const proof: P2PBattleReadyProof = {
 					matchId,
@@ -1485,7 +1487,7 @@ export function useWireSync() {
 		return () => {
 			cancelled = true;
 		};
-	}, [boardBoundToCurrentMatch, connection, connectionState, hasInitialGameState, isCardsCanonicalPlayerFrame, isCurrentConnectedMatch, p2pInitApplied, p2pSessionLocalAuthorized, p2pSessionRemoteAuthorized, send]);
+	}, [boardBoundToCurrentMatch, connection, connectionState, hasInitialGameState, isCardsCanonicalPlayerFrame, isCurrentConnectedMatch, p2pInitApplied, p2pSessionLocalAuthorized, p2pSessionRemoteAuthorized, peerBuildVerified, send]);
 
 	// Detect when connection closes and notify the player
 	useEffect(() => {
@@ -1726,12 +1728,18 @@ export function useWireSync() {
 				}
 
 				case 'version_check': {
-					const myHash = typeof __BUILD_HASH__ !== 'undefined' ? __BUILD_HASH__ : 'dev';
-					if (data.buildHash !== myHash && data.buildHash !== 'dev' && myHash !== 'dev') {
+					if (peerBuildHashRef.current === data.buildHash) break;
+					peerBuildHashRef.current = data.buildHash;
+					const myHash = getCurrentBuildHash();
+					const compatible = data.buildHash === myHash;
+					setPeerBuildVerified(compatible);
+					if (!compatible) {
+						quarantineP2PSession('client_build_mismatch');
+						void appUpdateManager.checkForUpdate({ forcePrompt: true });
 						GameEventBus.emitNotification({
-							level: 'warning',
-							message: `Client version mismatch — your build: ${myHash.slice(0, 7)}, opponent: ${data.buildHash.slice(0, 7)}. Results may differ.`,
-							duration: 8000,
+							level: 'error',
+							message: `Both players need the same game build (you: ${myHash}, opponent: ${data.buildHash}). Check for updates in Settings, then start a new match.`,
+							duration: 12000,
 						});
 					}
 					break;
@@ -1741,6 +1749,10 @@ export function useWireSync() {
 					const activeMatchId = matchIdRef.current;
 					if (!activeMatchId || data.matchId !== activeMatchId) {
 						debug.warn('[wireSync] battle_ready_v1 ignored — match identity mismatch');
+						break;
+					}
+					if (peerBuildHashRef.current !== getCurrentBuildHash()) {
+						quarantineP2PSession('client_build_unverified');
 						break;
 					}
 					const remoteProof: P2PBattleReadyProof = {
@@ -4887,7 +4899,8 @@ export function useWireSync() {
 		try {
 			const blob = exportSessionLog({
 				matchId: matchIdRef.current,
-				buildHash: typeof __BUILD_HASH__ !== 'undefined' ? __BUILD_HASH__ : 'dev',
+				buildHash: getCurrentBuildHash(),
+				peerBuildHash: peerBuildHashRef.current,
 				runtime: buildRagnarokRuntimeEvidence(getRagnarokNetworkConfig()),
 				connectionState,
 				isHost: isWsHost,

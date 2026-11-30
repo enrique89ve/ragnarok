@@ -36,6 +36,7 @@ export interface SessionEvent {
 export interface SessionLogPayload {
 	matchId: string | null;
 	buildHash: string;
+	peerBuildHash?: string | null;
 	runtime: RagnarokRuntimeEvidence;
 	connectionState: string;
 	isHost: boolean;
@@ -140,6 +141,7 @@ export function getSessionEvents(): SessionEvent[] {
 export function exportSessionLog(meta: {
 	matchId: string | null;
 	buildHash: string;
+	peerBuildHash?: string | null;
 	runtime: RagnarokRuntimeEvidence;
 	connectionState: string;
 	isHost: boolean;
@@ -149,6 +151,7 @@ export function exportSessionLog(meta: {
 	const payload: SessionLogPayload = {
 		matchId: meta.matchId,
 		buildHash: meta.buildHash,
+		peerBuildHash: meta.peerBuildHash ?? null,
 		runtime: meta.runtime,
 		connectionState: meta.connectionState,
 		isHost: meta.isHost,
