@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { normalizeHiveUsername } from '../../shared/p2pAvailability';
+import { P2P_COOKIE_HEADER_MAX_BYTES, P2P_OPAQUE_TOKEN_LENGTH } from '../../shared/p2pRequestHeaders';
 
 export const HIVE_WEB_SESSION_COOKIE = 'ragnarok-hive-session';
 export const HIVE_WEB_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -18,19 +19,30 @@ type HiveWebSession = {
 
 const sessions = new Map<string, HiveWebSession>();
 
-function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
+const HIVE_WEB_SESSION_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+function cookieHeaderBytes(value: string): number {
+	return new TextEncoder().encode(value).byteLength;
+}
+
+function readHiveWebSessionToken(cookieHeader: string | undefined): string | null {
 	if (!cookieHeader) return null;
+	if (cookieHeaderBytes(cookieHeader) > P2P_COOKIE_HEADER_MAX_BYTES) return null;
+	let token: string | null = null;
 	for (const rawPart of cookieHeader.split(';')) {
 		const part = rawPart.trim();
 		const separator = part.indexOf('=');
-		if (separator <= 0 || part.slice(0, separator) !== name) continue;
-		return part.slice(separator + 1);
+		if (separator <= 0 || part.slice(0, separator) !== HIVE_WEB_SESSION_COOKIE) continue;
+		if (token !== null) return null;
+		const value = part.slice(separator + 1);
+		if (value.length !== P2P_OPAQUE_TOKEN_LENGTH || !HIVE_WEB_SESSION_TOKEN_RE.test(value)) return null;
+		token = value;
 	}
-	return null;
+	return token;
 }
 
 export function getHiveWebSessionUsernameFromCookie(cookieHeader: string | undefined): string | null {
-	const token = getCookieValue(cookieHeader, HIVE_WEB_SESSION_COOKIE);
+	const token = readHiveWebSessionToken(cookieHeader);
 	if (!token) return null;
 	const now = Date.now();
 	pruneExpiredSessions(now);
@@ -78,7 +90,7 @@ export function issueHiveWebSession(res: Response, username: string): void {
 }
 
 export function clearHiveWebSession(req: Request, res: Response): void {
-	const token = getCookieValue(req.headers.cookie, HIVE_WEB_SESSION_COOKIE);
+	const token = readHiveWebSessionToken(req.headers.cookie);
 	if (token) sessions.delete(token);
 	res.clearCookie(HIVE_WEB_SESSION_COOKIE, {
 		httpOnly: true,

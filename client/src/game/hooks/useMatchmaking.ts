@@ -8,6 +8,7 @@ import { getHiveKeychainError } from '../../data/HiveKeychain';
 import { getAuthenticatedHiveUsername } from '../../data/HiveSessionIdentity';
 import { isSharedNetworkEnvironment } from '../config/featureFlags';
 import { readP2PMatchTicket, readServerSignedChallenge } from '@shared/p2pAvailability';
+import { isP2PQueueToken, p2pQueueTokenRequestHeaders } from '@shared/p2pRequestHeaders';
 import {
 	buildMatchAcceptanceV2Message,
 	readMatchOffer,
@@ -542,11 +543,11 @@ async function pollMatchmakingStatus(actions: MatchmakingActions): Promise<void>
 	}
 
 	const activeQueueToken = useMatchmakingStore.getState().queueToken;
-	if (!activeQueueToken) {
+	if (!isP2PQueueToken(activeQueueToken)) {
 		throw new Error('Missing matchmaking queue token');
 	}
 	const statusResponse = await fetch(`${getMatchmakingApiBase()}/api/matchmaking/status/${currentPeerId}`, {
-		headers: { 'x-p2p-queue-token': activeQueueToken },
+		headers: p2pQueueTokenRequestHeaders(activeQueueToken),
 		credentials: 'include',
 		cache: 'no-store',
 	});
@@ -745,7 +746,7 @@ export function useMatchmaking() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
-					...(existingQueueToken ? { 'x-p2p-queue-token': existingQueueToken } : {}),
+					...p2pQueueTokenRequestHeaders(existingQueueToken),
 				},
 				credentials: 'include',
 				body: JSON.stringify(queueBodyResult.body),
@@ -868,7 +869,7 @@ export function useMatchmaking() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
-					...(useMatchmakingStore.getState().queueToken ? { 'x-p2p-queue-token': useMatchmakingStore.getState().queueToken as string } : {}),
+					...p2pQueueTokenRequestHeaders(useMatchmakingStore.getState().queueToken),
 				},
 				credentials: 'include',
 				body: JSON.stringify({ peerId, offerId: currentOffer.offerId, acceptance: proof }),
@@ -910,7 +911,7 @@ export function useMatchmaking() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
-					...(useMatchmakingStore.getState().queueToken ? { 'x-p2p-queue-token': useMatchmakingStore.getState().queueToken as string } : {}),
+					...p2pQueueTokenRequestHeaders(useMatchmakingStore.getState().queueToken),
 				},
 				credentials: 'include',
 				body: JSON.stringify({ peerId, offerId: currentOffer.offerId }),
@@ -943,7 +944,7 @@ export function useMatchmaking() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
-					...(activeQueueToken ? { 'x-p2p-queue-token': activeQueueToken } : {}),
+					...p2pQueueTokenRequestHeaders(activeQueueToken),
 				},
 				credentials: 'include',
 				body: JSON.stringify({ peerId }),

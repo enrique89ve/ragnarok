@@ -22,6 +22,7 @@
 
 import { debug } from '../config/debugConfig';
 import {
+	isP2PMatchTicketToken,
 	P2P_MATCH_TICKET_WS_PROTOCOL,
 	P2P_MATCH_TICKET_WS_PROTOCOL_PREFIX,
 	type P2PMatchTicket,
@@ -70,12 +71,13 @@ export function buildP2PWebSocketUrl(options: {
 }
 
 export function buildP2PWebSocketProtocols(matchTicket?: P2PMatchTicket | null): string[] {
-	return matchTicket
-		? [
-			P2P_MATCH_TICKET_WS_PROTOCOL,
-			`${P2P_MATCH_TICKET_WS_PROTOCOL_PREFIX}${matchTicket.token}`,
-		]
-		: [P2P_MATCH_TICKET_WS_PROTOCOL];
+	if (!matchTicket || !isP2PMatchTicketToken(matchTicket.token)) {
+		return [P2P_MATCH_TICKET_WS_PROTOCOL];
+	}
+	return [
+		P2P_MATCH_TICKET_WS_PROTOCOL,
+		`${P2P_MATCH_TICKET_WS_PROTOCOL_PREFIX}${matchTicket.token}`,
+	];
 }
 
 export class LocalWebSocketTransport {

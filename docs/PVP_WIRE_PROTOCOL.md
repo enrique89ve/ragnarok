@@ -139,6 +139,17 @@ The relay ticket is not carried in the URL. Browser clients send:
 - `Sec-WebSocket-Protocol: ragnarok-p2p-v1`
 - `Sec-WebSocket-Protocol: ragnarok-p2p-ticket.<token>`
 
+That protocol header is capped at 2200 bytes and two values: the public
+subprotocol plus one ticket. A second ticket, an unknown subprotocol, or a
+token that is not the signed `P2PMatchTicket` shape rejects the whole header.
+The server does not choose among credentials. `Origin` is capped at 256 bytes
+and `Host` at 300 bytes. `X-Forwarded-Host` is ignored unless explicitly
+trusted, and then only up to four host values. The Hive session cookie is
+read only when the cookie header is at most 4096 bytes and contains exactly
+one `ragnarok-hive-session` value of 43 unpadded base64url characters.
+Matchmaking sends `x-p2p-queue-token` only for that same 43-character shape;
+a second or oversized queue token is not a credential.
+
 The server validates browser `Origin` against same-host or
 `P2P_RELAY_ALLOWED_ORIGINS`, and rejects `X-Forwarded-Host` unless
 `P2P_RELAY_TRUST_FORWARDED_HOST=true`.

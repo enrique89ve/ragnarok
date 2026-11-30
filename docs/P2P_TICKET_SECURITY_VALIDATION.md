@@ -40,6 +40,7 @@ pnpm test -- \
 ## Expected invariants
 
 - `P2PMatchTicket` tokens are subprotocol-safe, length-capped, signed, expiring, and bound to one `roomId` plus one `peerId`.
+- A P2P request header carries one credential. A second ticket subprotocol, a second Hive session cookie, or a second queue token is rejected instead of selected, so one battle's header cannot adopt another battle's session.
 - Production ticket signing fails closed unless `P2P_CHALLENGE_SIGNING_SECRET`
   is configured with enough entropy for HMAC signing.
 - `/ws/p2p` rejects production upgrades without allowed `Origin`.

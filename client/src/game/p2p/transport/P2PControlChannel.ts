@@ -8,7 +8,7 @@ import {
 	type P2PControlClientMessage,
 	type P2PControlServerMessage,
 } from '@shared/p2p-wire/control';
-import type { P2PMatchTicket } from '@shared/p2pAvailability';
+import { isP2PMatchTicketToken, type P2PMatchTicket } from '@shared/p2pAvailability';
 
 export type P2PControlChannelState = 'idle' | 'connecting' | 'connected' | 'degraded' | 'closed';
 
@@ -32,6 +32,7 @@ export function buildP2PControlWebSocketUrl(options: Readonly<{
 }
 
 export function buildP2PControlWebSocketProtocols(matchTicket: P2PMatchTicket): string[] {
+	if (!isP2PMatchTicketToken(matchTicket.token)) return [P2P_CONTROL_WS_PROTOCOL];
 	return [
 		P2P_CONTROL_WS_PROTOCOL,
 		`${P2P_CONTROL_WS_PROTOCOL_PREFIX}${matchTicket.token}`,

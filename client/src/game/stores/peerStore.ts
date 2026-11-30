@@ -28,6 +28,7 @@
 import { create } from 'zustand';
 import { debug } from '../config/debugConfig';
 import { deriveControlUrl, deriveRelayUrl } from './wsTransport';
+import { p2pQueueTokenRequestHeaders } from '@shared/p2pRequestHeaders';
 import {
 	createTransportManager,
 	type ManagedTransport,
@@ -929,7 +930,7 @@ function leaveMatchmakingBestEffort(peerId: string | null, queueToken: string | 
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
-			...(queueToken ? { 'x-p2p-queue-token': queueToken } : {}),
+			...p2pQueueTokenRequestHeaders(queueToken),
 		},
 		body: JSON.stringify({ peerId }),
 	}).catch((error: unknown) => {

@@ -42,6 +42,15 @@ describe('p2pRelayOrigin security boundary', () => {
 		})).toBe(false);
 	});
 
+	it('rejects an oversized Host even when Origin is allowlisted', () => {
+		expect(isP2PRelayOriginAllowed({
+			origin: 'https://app.example',
+			host: `${'h'.repeat(301)}`,
+			allowedOrigins: 'https://app.example',
+			production: true,
+		})).toBe(false);
+	});
+
 	it('does not trust X-Forwarded-Host unless explicitly enabled', () => {
 		expect(isP2PRelayOriginAllowed({
 			origin: 'https://public.example',

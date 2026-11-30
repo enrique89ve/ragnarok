@@ -34,4 +34,14 @@ describe('wsTransport security boundary', () => {
 			`${P2P_MATCH_TICKET_WS_PROTOCOL_PREFIX}${matchTicket.token}`,
 		]);
 	});
+
+	it('does not put an oversized ticket on the websocket protocol header', () => {
+		const protocols = buildP2PWebSocketProtocols({
+			token: `${'a'.repeat(2200)}.${'ab'.repeat(32)}`,
+			roomId: 'room-1',
+			peerId: 'peer-1',
+			expiresAt: Date.now() + 60_000,
+		});
+		expect(protocols).toEqual([P2P_MATCH_TICKET_WS_PROTOCOL]);
+	});
 });

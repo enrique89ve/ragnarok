@@ -42,6 +42,7 @@ import {
 	type MatchmakingDelegationProof,
 } from '../../shared/p2pMatchDelegation';
 import { verifyP2PSessionSignature } from '../../shared/p2pSessionSignature';
+import { readP2PQueueTokenHeader } from '../../shared/p2pRequestHeaders';
 import {
 	clearP2PActiveMatches,
 	getP2PActiveMatchById,
@@ -217,9 +218,7 @@ function deletePendingMatchOffer(offerId: string): void {
 }
 
 function readQueueToken(req: Request): string | null {
-	const value = req.headers['x-p2p-queue-token'];
-	if (Array.isArray(value)) return typeof value[0] === 'string' && value[0].length > 0 ? value[0] : null;
-	return typeof value === 'string' && value.length > 0 ? value : null;
+	return readP2PQueueTokenHeader(req.headers['x-p2p-queue-token']);
 }
 
 function hasValidQueueToken(req: Request, expectedHash: string, tokenOverride?: string): boolean {

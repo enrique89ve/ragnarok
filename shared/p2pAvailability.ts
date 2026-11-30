@@ -312,13 +312,13 @@ export function readServerSignedChallenge(input: unknown): ServerSignedChallenge
 
 const MATCH_TICKET_KEYS = new Set(['token', 'roomId', 'peerId', 'expiresAt', 'role', 'scope']);
 
+export function isP2PMatchTicketToken(value: string): boolean {
+	return value.length <= MAX_P2P_MATCH_TICKET_TOKEN_LENGTH && MATCH_TICKET_TOKEN_RE.test(value);
+}
+
 export function readP2PMatchTicket(input: unknown): P2PMatchTicket | null {
 	if (!isRecord(input) || !hasOnlyKeys(input, MATCH_TICKET_KEYS)) return null;
-	if (
-		typeof input.token !== 'string'
-		|| input.token.length > MAX_P2P_MATCH_TICKET_TOKEN_LENGTH
-		|| !MATCH_TICKET_TOKEN_RE.test(input.token)
-	) return null;
+	if (typeof input.token !== 'string' || !isP2PMatchTicketToken(input.token)) return null;
 	if (typeof input.roomId !== 'string' || !isSafeRoomOrMatchId(input.roomId)) return null;
 	if (typeof input.peerId !== 'string' || !isSafePeerId(input.peerId)) return null;
 	if (!isNonNegativeInteger(input.expiresAt)) return null;
