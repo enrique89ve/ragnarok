@@ -54,7 +54,7 @@ function resolveWasmFetchUrl(): string {
 	return `${baseUrl}${separator}v=${encodeURIComponent(expectedWasmHash)}`;
 }
 
-async function fetchWasmBytes(init?: RequestInit): Promise<ArrayBuffer> {
+async function fetchWasmBytes(init?: Parameters<typeof fetch>[1]): Promise<ArrayBuffer> {
 	const response = await fetch(resolveWasmFetchUrl(), init);
 	if (!response.ok) {
 		throw new Error('WASM module not found at /engine.wasm');

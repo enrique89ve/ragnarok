@@ -18,6 +18,7 @@ import { useUnifiedCombatStore } from '../stores/unifiedCombatStore';
 import { useGameFlowStore } from '../stores/gameFlowStore';
 import { usePeerStore } from '../stores/peerStore';
 import { debug } from '../config/debugConfig';
+import { isDevBuild } from '../config/buildMode';
 import {
   selectArmy,
   selectDeckCardIds,
@@ -1239,7 +1240,7 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
 	}, [handleConfirmExit, isP2PMatch]);
 
   useEffect(() => {
-    if (!import.meta.env.DEV || !flowState?.tag) return;
+    if (!isDevBuild() || !flowState?.tag) return;
     performance.mark(`ragnarok-flow:${flowState.tag}`);
   }, [flowState?.tag]);
 
