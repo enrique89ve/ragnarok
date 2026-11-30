@@ -426,6 +426,26 @@ export function buildRagnarokRuntimeEvidence(config: RagnarokRuntimeConfig): Rag
 	};
 }
 
+export function buildRagnarokBundleProfile(config: RagnarokRuntimeConfig, mode: string) {
+	const evidence = buildRagnarokRuntimeEvidence(config);
+	return {
+		mode,
+		phaseId: evidence.phaseId,
+		fingerprint: evidence.runtimeFingerprint.representation,
+		collectionId: config.collectionId,
+		nftLoxProtocolId: config.nftLoxProtocolId,
+		adminAccount: config.adminAccount,
+		adminOperatorAccount: config.adminOperatorAccount,
+		genesisAccount: config.genesisAccount,
+		treasuryAccount: config.treasuryAccount,
+		indexAccount: config.indexAccount,
+		indexerUrl: config.indexerUrl,
+		artIndexerUrl: config.artIndexerUrl,
+		nftArtBaseUrl: config.nftArtBaseUrl,
+		externalUrlBase: config.externalUrlBase,
+	};
+}
+
 function createClosedBetaCutoverCheck(
 	id: RagnarokClosedBetaCutoverCheckId,
 	passes: boolean,

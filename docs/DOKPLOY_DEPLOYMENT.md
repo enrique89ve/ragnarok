@@ -36,12 +36,15 @@ The Compose file follows Dokploy's Docker Compose variable model:
 - Only keys listed in `docker-compose.dokploy.yml` `environment:` enter the
   container. Extra UI keys (`VITE_DATA_LAYER_MODE`, packaging, NFTLox) are
   ignored — delete them from the tab if you pasted an old file.
-- The Alfa public profile is also baked in the `Dockerfile`. Compose does not
-  pass `VITE_*` as **build** args. The Environment tab does **not** rebuild
-  the browser bundle: paste the same fingerprint the image was built with.
-  Changing the epoch only in the UI leaves testers on the old JS namespace.
-  To change epoch, rebuild the image, then keep the tab in sync (or leave
-  fingerprint fields blank so `${VAR:-}` keeps the baked default).
+- Compose sends the same public profile to the Docker build and the running
+  container. Rebuild after a profile change. Keep the epoch, season, index
+  block, volume and signing secret for a routine Alfa redeploy.
+- Set `SOURCE_COMMIT` to the full Git SHA of the revision being deployed.
+  Compose also accepts a full `GIT_SHA` when the calling pipeline provides it.
+  For a manual Dokploy deploy, update `SOURCE_COMMIT` for each new revision.
+  The image build requires this value because the Docker context excludes
+  Git metadata. The startup check compares the packaged profile with the
+  server configuration before opening the port.
 - A missing `P2P_CHALLENGE_SIGNING_SECRET` fails the deploy before start.
 
 Do not put Hive private keys or `P2P_CHALLENGE_SIGNING_SECRET` in Docker build
@@ -199,6 +202,7 @@ Bypass cache: /
 Bypass cache: /index.html
 Bypass cache: /sw.js
 Bypass cache: /manifest.json
+Bypass cache: /version.json
 Bypass cache: /service-worker.js
 Cache immutable: /assets/*
 ```
@@ -209,11 +213,13 @@ cached as immutable build artifacts.
 
 ## Smoke Checks
 
-After deploy:
-
-```bash
-curl https://your-domain.example/api/health
-```
+After deploy, check `/version.json` and `/api/health` on the same public origin.
+The manifest must report the deployed revision as `sourceCommit`. Its
+`resetEpoch`, `runtimeProfile.phaseId` and `runtimeProfile.fingerprint` must
+match `runtime.resetEpoch`, `runtime.phaseId` and
+`runtime.runtimeFingerprint.representation` in server health. Alfa F1
+reports `runtimeProfile.mode=alfa-testnet` and
+`runtimeProfile.phaseId=local-gameplay-v1`.
 
 Confirm the response reports the expected runtime stage, protocol id, reset
 epoch, state evidence, and indexer status. For the Alfa Testnet Dokploy profile,

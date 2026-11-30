@@ -2,7 +2,8 @@ import { config as loadDotenv } from 'dotenv';
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from 'helmet';
 import { registerRoutes } from "./routes";
-import { serveStatic, log } from "./static";
+import { serveStatic, log, verifyStaticRuntime } from "./static";
+import { getRagnarokServerRuntimeConfig } from './services/runtimeConfig';
 import { getStunService } from './network/stun';
 import { createRateLimiter, resolveTrustProxySetting } from './services/httpRateLimitPolicy';
 
@@ -268,6 +269,10 @@ app.use('/api/testnet/rune', (_req, res) => {
 });
 
 (async () => {
+  if (process.argv.includes('--verify-bundle')) {
+    verifyStaticRuntime(getRagnarokServerRuntimeConfig(), envMode);
+  }
+
   // ADR 0004 §Decision.3 (issue 05) — validate witness signing config at
   // boot when env vars are set. Non-fatal if absent (match/pending routes
   // will return 503 until configured); fatal if WIF parses but the derived
@@ -292,7 +297,6 @@ app.use('/api/testnet/rune', (_req, res) => {
       validateAdminOperatorConfig,
     } = await import('./services/adminOperatorBroadcaster');
     if (shouldValidateAdminOperatorConfig()) {
-      const { getRagnarokServerRuntimeConfig } = await import('./services/runtimeConfig');
       try {
         const signer = await validateAdminOperatorConfig(getRagnarokServerRuntimeConfig());
         log(`admin operator signer ready: ${signer.account} (${signer.publicKey.slice(0, 12)}…)`);
@@ -313,7 +317,6 @@ app.use('/api/testnet/rune', (_req, res) => {
       validateIndexCheckpointPublisherConfig,
     } = await import('./services/indexCheckpointPublisher');
     if (shouldValidateIndexCheckpointPublisherConfig()) {
-      const { getRagnarokServerRuntimeConfig } = await import('./services/runtimeConfig');
       try {
         const signer = await validateIndexCheckpointPublisherConfig(getRagnarokServerRuntimeConfig());
         const mode = signer.enabled
