@@ -17,6 +17,15 @@ import { useUnifiedCombatStore } from './unifiedCombatStore';
 import { CombatPhase } from '../types/PokerCombatTypes';
 import type { PetData } from '../types/PokerCombatTypes';
 import { initializeGame } from '../utils/gameUtils';
+import { createHash } from 'node:crypto';
+import { subscribePokerHeroHpProjection } from '../combat/subscribePokerHeroHpProjection';
+import { serializeGameState } from '../engine/stateSerializer';
+import { commitCheckpoint } from '../p2p/committedCheckpoint';
+import { readCardsCheckpointRoot } from '../p2p/p2pIntegrityPolicy';
+
+function cardsStateHash(): string {
+	return createHash('sha256').update(serializeGameState(useGameStore.getState().gameState)).digest('hex');
+}
 
 const createPet = (id: string): PetData => ({
 	id,
@@ -38,6 +47,36 @@ const createPet = (id: string): PetData => ({
 	abilities: [],
 	spellSlots: 0,
 	equippedSpells: [],
+});
+
+it('keeps the turn-one Cards checkpoint comparable after Poker first strike projects HP', () => {
+	seedPostMulliganGameStore();
+	useUnifiedCombatStore.getState().reset();
+	const unsubscribe = subscribePokerHeroHpProjection();
+	try {
+		useUnifiedCombatStore.getState().initializePokerCombat(
+			'local-piece', 'Local', createPet('local-pet'),
+			'remote-piece', 'Remote', createPet('remote-pet'),
+			false, undefined, undefined, 'opponent',
+			{ combatId: 'p2p-opening-strike', deckSeed: 'p2p-opening-strike-deck', playerRole: 'attacker' },
+		);
+		const committedRoot = cardsStateHash();
+		const clock = { canonicalOrder: 7, cardsRevision: 2, chessRevision: 5, pokerRevision: 0 };
+		const checkpoint = commitCheckpoint({
+			previous: null, commandId: 'second-confirm-mulligan', root: committedRoot, clock, domain: 'cards',
+		});
+		const turnNumber = useGameStore.getState().gameState.turnNumber;
+		useUnifiedCombatStore.getState().completeFirstStrike();
+		expect(useGameStore.getState().gameState.players.opponent.heroHealth).toBe(85);
+		expect(useGameStore.getState().gameState.turnNumber).toBe(turnNumber);
+		expect(cardsStateHash()).not.toBe(committedRoot);
+		expect(readCardsCheckpointRoot(checkpoint, clock)).toBe(committedRoot);
+		expect(readCardsCheckpointRoot(checkpoint, { ...clock, canonicalOrder: 8, pokerRevision: 1 })).toBe(committedRoot);
+		expect(readCardsCheckpointRoot(checkpoint, { ...clock, canonicalOrder: 8, cardsRevision: 3 })).toBeNull();
+	} finally {
+		unsubscribe();
+		useUnifiedCombatStore.getState().reset();
+	}
 });
 
 function seedPostMulliganGameStore(): void {

@@ -18,7 +18,6 @@ import { buildClientDeckClaimsFromCardIds } from '../../../../protocol/playerCol
 import { startNewTranscript, clearTranscript, recordSessionEvent, exportSessionLog, recordMove, getActiveTranscript } from '../../../../../data/blockchain/transcriptBuilder';
 import { localPlayerId, remotePlayerId } from '../../../../../data/blockchain/playerIdentity';
 import { getWasmHash, loadWasmEngine } from '../../../../engine/wasmLoader';
-import { computeStateHash } from '../../../../engine/engineBridge';
 import { flipGameState, computeCardsPrevStateHash } from '../../../../engine/wireHash';
 import { computeChessPrevStateHash } from '../../../../engine/chessHash';
 import { computeInitialMatchRoot, computeInitialMatchRootDebug, computePokerCombatStateHash } from '../../../../p2p/phaseBoundaryRoot';
@@ -54,6 +53,7 @@ import { getP2PProcessFlags, getP2PTransportRole } from '../../../../p2p/p2pPers
 import { ensureCanonicalP2PChessBoard, isP2PBoardBoundTo } from '../../../../p2p/p2pChessBoardBinding';
 import {
 	SETUP_STATE_MISMATCH_REASON,
+	readCardsCheckpointRoot,
 	shouldCompareDomainRevision,
 	shouldCompareHashBeacon,
 	shouldEmitHashBeacon,
@@ -1822,74 +1822,30 @@ export function useWireSync() {
 					const gs = useGameStore.getState().gameState;
 					if (!gs) break;
 					const localLogicalClock = usePeerStore.getState().battleLifecycle?.logicalClock;
-					const cardsRevisionComparable = shouldCompareDomainRevision(localLogicalClock, data.logicalClock, 'cards');
-					if (!cardsRevisionComparable) {
-						debug.log('[wireSync] Ignored cards hash beacon from a different cards revision', {
-							localCardsRevision: localLogicalClock?.cardsRevision,
-							remoteCardsRevision: data.logicalClock?.cardsRevision,
-						});
-					}
-					if (cardsRevisionComparable) {
-					// A beacon can cross an in-flight turn or reconnect replay. Do not
-					// classify that ordinary ordering window as divergence; compare roots
-					// only when both peers identify the same cards turn.
-					if (gs.turnNumber !== data.turnNumber) {
-						debug.log('[wireSync] Ignored stale cards hash beacon', {
-							localTurn: gs.turnNumber,
-							remoteTurn: data.turnNumber,
-						});
-						break;
-					}
-					const localLastSentCommandSeq = outgoingSeqCounter - 1;
-					const localLastReceivedCommandSeq = lastIncomingSeqRef.current;
-					if (
-						(data.sentCommandSeq !== undefined && data.sentCommandSeq !== localLastReceivedCommandSeq)
-						|| (data.receivedCommandSeq !== undefined && data.receivedCommandSeq !== localLastSentCommandSeq)
-					) {
-						debug.log('[wireSync] Ignored cards hash beacon with unsynchronised command sequence', {
-							localLastSentCommandSeq,
-							localLastReceivedCommandSeq,
-							remoteLastSentCommandSeq: data.sentCommandSeq,
-							remoteLastReceivedCommandSeq: data.receivedCommandSeq,
-						});
-						break;
-					}
+					const myHash = readCardsCheckpointRoot(committedCardsCheckpointRef.current, localLogicalClock);
 					const CARDS_HASH_STABILITY_WINDOW_MS = 4_000;
-					if (Date.now() - lastCardsCommandAtRef.current < CARDS_HASH_STABILITY_WINDOW_MS) {
-						debug.log('[wireSync] Ignored cards hash beacon during action stability window');
-						break;
-					}
-					// Canonicalize to host perspective before hashing so both peers operate
-					// on the same byte layout. The host stores `players.player = host`;
-					// the client stores `players.player = client` (post-flip in the init/
-					// gameState handlers). Without this flip the WASM hash always mismatches
-					// because the byte order of `players.player` vs `players.opponent` differs.
-					const canonicalState = isCardsCanonicalPlayerFrameRef.current ? gs : flipGameState(gs);
-					const myHash = await computeStateHash(canonicalState);
-					// Hashing may yield to WASM. Re-check the sequence/stability window
-					// before classifying the result so a command applied during hashing
-					// cannot become a false integrity failure.
 					if (
-						(data.sentCommandSeq !== undefined && data.sentCommandSeq !== lastIncomingSeqRef.current)
-						|| (data.receivedCommandSeq !== undefined && data.receivedCommandSeq !== outgoingSeqCounter - 1)
-						|| Date.now() - lastCardsCommandAtRef.current < CARDS_HASH_STABILITY_WINDOW_MS
+						myHash
+						&& shouldCompareDomainRevision(localLogicalClock, data.logicalClock, 'cards')
+						&& gs.turnNumber === data.turnNumber
+						&& (data.sentCommandSeq === undefined || data.sentCommandSeq === lastIncomingSeqRef.current)
+						&& (data.receivedCommandSeq === undefined || data.receivedCommandSeq === outgoingSeqCounter - 1)
+						&& !localCardsCommandPendingRef.current
+						&& Date.now() - lastCardsCommandAtRef.current >= CARDS_HASH_STABILITY_WINDOW_MS
 					) {
-						debug.log('[wireSync] Ignored cards hash result after command activity');
-						break;
-					}
-					if (myHash !== data.stateHash) {
-						debug.error(`[wireSync] Cards state hash mismatch at turn ${data.turnNumber}: local=${myHash.slice(0, 16)}, remote=${data.stateHash.slice(0, 16)}`);
-						send({ type: 'hash_mismatch', turnNumber: data.turnNumber, myHash });
-						const softResyncAccepted = handleSoftDesync(`cards_hash_mismatch_turn_${data.turnNumber}`, 'cards');
-						recordSessionEvent('cards_state_desync', {
-							turnNumber: data.turnNumber,
-							localHash: myHash,
-							remoteHash: data.stateHash,
-							recovery: softResyncAccepted ? 'replay_requested' : 'hard_pause',
-						});
-					} else {
-						observeMatchingDomainRoot('cards');
-					}
+						if (myHash !== data.stateHash) {
+							debug.error(`[wireSync] Cards state hash mismatch at turn ${data.turnNumber}: local=${myHash.slice(0, 16)}, remote=${data.stateHash.slice(0, 16)}`);
+							send({ type: 'hash_mismatch', turnNumber: data.turnNumber, myHash });
+							const softResyncAccepted = handleSoftDesync(`cards_hash_mismatch_turn_${data.turnNumber}`, 'cards');
+							recordSessionEvent('cards_state_desync', {
+								turnNumber: data.turnNumber,
+								localHash: myHash,
+								remoteHash: data.stateHash,
+								recovery: softResyncAccepted ? 'replay_requested' : 'hard_pause',
+							});
+						} else {
+							observeMatchingDomainRoot('cards');
+						}
 					}
 
 					// Chess hash check (TD-27c-chess F3). Empty on either side means
@@ -4982,12 +4938,12 @@ export function useWireSync() {
 					// The beacon must use the same canonical player frame as the
 					// receiver. The transport host is not necessarily the canonical
 					// cards player after commit-reveal side derivation.
-					const committedCheckpoint = committedCardsCheckpointRef.current;
-					if (!committedCheckpoint) {
+					const logicalClock = usePeerStore.getState().battleLifecycle?.logicalClock;
+					const stateHash = readCardsCheckpointRoot(committedCardsCheckpointRef.current, logicalClock);
+					if (!stateHash || localCardsCommandPendingRef.current) {
 						scheduleCheck();
 						return;
 					}
-					const stateHash = committedCheckpoint.root;
 					// Beacon-covered chess hash (TD-27c-chess F3). Closes the
 					// cross-peer divergence-detection gap between chess moves: per-
 					// envelope validation catches mid-move drift, but two peers can
@@ -5001,7 +4957,6 @@ export function useWireSync() {
 					// flight envelopes faster than 2s beacon → near-permanent stale-
 					// snapshot mismatches without this gate). -1 = no chess snapshot.
 					const chessMoveCount = chessSnapshot?.moveCount ?? -1;
-					const logicalClock = usePeerStore.getState().battleLifecycle?.logicalClock;
 					if (!cancelled) {
 						send({
 							type: 'hash_check',

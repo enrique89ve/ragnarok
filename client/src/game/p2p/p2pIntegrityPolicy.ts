@@ -1,5 +1,6 @@
 import type { P2PCompetitionPhase } from '@shared/p2p-wire/p2pCompetitionLifecycle';
 import type { P2PLogicalClock, P2PLogicalDomain } from '@shared/p2p-wire/p2pCompetitionLifecycle';
+import type { CommittedCheckpoint } from './committedCheckpoint';
 
 export const SETUP_STATE_MISMATCH_REASON = 'setup_state_mismatch' as const;
 
@@ -35,4 +36,13 @@ export function shouldCompareDomainRevision(
 	if (!local || !remote) return true;
 	const revisionKey = `${domain}Revision` as const;
 	return local[revisionKey] === remote[revisionKey];
+}
+
+/** Poker can project HP into the live Cards state between Cards commits. */
+export function readCardsCheckpointRoot(
+	checkpoint: CommittedCheckpoint | null,
+	clock: P2PLogicalClock | undefined,
+): string | null {
+	if (!checkpoint || !shouldCompareDomainRevision(checkpoint.revisions, clock, 'cards')) return null;
+	return checkpoint.root;
 }
