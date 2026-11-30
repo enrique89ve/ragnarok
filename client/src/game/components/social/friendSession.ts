@@ -1,4 +1,4 @@
-import { signHiveMessage } from '@/data/HiveAuth';
+import { getAuthenticatedHiveUsername, signHiveMessage, subscribeActiveHiveSession } from '@/data/HiveAuth';
 
 const SOCIAL_SESSION_ACTION = 'friend-session';
 const SOCIAL_SESSION_ENDPOINT = '/api/friends/session/login';
@@ -72,3 +72,11 @@ export function invalidateFriendSession(): void {
 	sessionReady = false;
 	sessionOwner = null;
 }
+
+let boundHiveUsername = getAuthenticatedHiveUsername();
+subscribeActiveHiveSession(() => {
+	const nextHiveUsername = getAuthenticatedHiveUsername();
+	if (nextHiveUsername === boundHiveUsername) return;
+	boundHiveUsername = nextHiveUsername;
+	invalidateFriendSession();
+});

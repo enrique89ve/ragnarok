@@ -69,6 +69,11 @@ export function getHiveWebSessionUsername(req: Request): string | null {
 	return getHiveWebSessionUsernameFromCookie(req.headers.cookie);
 }
 
+export function rotateHiveWebSession(req: Request, res: Response, username: string): void {
+	clearHiveWebSession(req, res);
+	issueHiveWebSession(res, username);
+}
+
 export function issueHiveWebSession(res: Response, username: string): void {
 	const normalized = normalizeHiveUsername(username);
 	if (!normalized) throw new Error('Cannot issue a Hive session without a username');

@@ -250,7 +250,7 @@ function acceptanceForOffer(offer: TestOffer, pubkey: string, signature: string)
 		engineHash: 'engine-test',
 		serverNonce: offer.serverNonce,
 		expiresAt: offer.expiresAt,
-		hiveSig: signature,
+		...(signature === undefined ? {} : { hiveSig: signature }),
 	};
 }
 
@@ -752,6 +752,84 @@ describe('matchmaking and relay integration', () => {
 			expect(response.status).toBe(401);
 			expect(response.body).toMatchObject({ success: false, error: 'Hive web session required for shared-network matchmaking' });
 			expect(vi.mocked(verifyHiveAuth)).not.toHaveBeenCalled();
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	it('accepts an Alfa battle from the Hive web session without a second Keychain signature', async () => {
+		const { default: matchmakingRouter, clearP2PMatchmakingStateForTests } = await import('./matchmakingRoutes');
+		clearP2PMatchmakingStateForTests();
+		vi.mocked(verifyHiveAuth).mockClear();
+		const app = express();
+		app.use(express.json());
+		app.use('/api/session', hiveSessionRouter);
+		app.use('/api/matchmaking', matchmakingRouter);
+		const server = createServer(app);
+
+		try {
+			const port = await listenOnEphemeralPort(server);
+			const baseUrl = `http://127.0.0.1:${port}`;
+			const aliceCookie = await loginSession(baseUrl, 'alice');
+			const bobCookie = await loginSession(baseUrl, 'bob');
+			vi.mocked(verifyHiveAuth).mockClear();
+			await setStarterCeremonyClaim('alice', 1_800_000_000_000);
+			await setStarterCeremonyClaim('bob', 1_800_000_000_000);
+
+			const firstQueue = await postJson(baseUrl, '/api/matchmaking/queue', queueBody('session-peer-alice', 'alice'), undefined, aliceCookie);
+			expect(firstQueue.status).toBe(200);
+			const firstRecord = isRecord(firstQueue.body) ? firstQueue.body : {};
+			const aliceToken = readStringProperty(firstRecord, 'queueToken');
+			const secondQueue = await postJson(baseUrl, '/api/matchmaking/queue', queueBody('session-peer-bob', 'bob'), undefined, bobCookie);
+			expect(secondQueue.body).toMatchObject({ success: true, status: 'offered' });
+			const bobOffer = readOffer(isRecord(secondQueue.body) ? secondQueue.body.offer : null);
+			const bobToken = readStringProperty(isRecord(secondQueue.body) ? secondQueue.body : {}, 'queueToken');
+			const aliceStatus = await getJson(baseUrl, '/api/matchmaking/status/session-peer-alice', aliceToken, aliceCookie);
+			const aliceOffer = readOffer(isRecord(aliceStatus.body) ? aliceStatus.body.offer : null);
+
+			const aliceAccepted = await postJson(baseUrl, '/api/matchmaking/accept', {
+				peerId: 'session-peer-alice',
+				offerId: aliceOffer.offerId,
+				acceptance: acceptanceForOffer(aliceOffer, 'a'.repeat(43)),
+			}, aliceToken, aliceCookie);
+			expect(aliceAccepted.body).toMatchObject({ success: true, status: 'waiting_opponent' });
+			const bobAccepted = await postJson(baseUrl, '/api/matchmaking/accept', {
+				peerId: 'session-peer-bob',
+				offerId: bobOffer.offerId,
+				acceptance: acceptanceForOffer(bobOffer, 'b'.repeat(43)),
+			}, bobToken, bobCookie);
+			expect(bobAccepted.status).toBe(200);
+			expect(bobAccepted.body).toMatchObject({ success: true, status: 'ready' });
+			expect(vi.mocked(verifyHiveAuth)).not.toHaveBeenCalled();
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	it('still requires the Find Keychain signature when wallet invocation is enabled', async () => {
+		process.env.VITE_RAGNAROK_RESET_EPOCH = 'closed-beta-matchmaking';
+		process.env.RAGNAROK_RESET_EPOCH = 'closed-beta-matchmaking';
+		const { default: matchmakingRouter, clearP2PMatchmakingStateForTests } = await import('./matchmakingRoutes');
+		clearP2PMatchmakingStateForTests();
+		const app = express();
+		app.use(express.json());
+		app.use('/api/session', hiveSessionRouter);
+		app.use('/api/matchmaking', matchmakingRouter);
+		const server = createServer(app);
+
+		try {
+			const port = await listenOnEphemeralPort(server);
+			const baseUrl = `http://127.0.0.1:${port}`;
+			const aliceCookie = await loginSession(baseUrl, 'alice');
+			const bobCookie = await loginSession(baseUrl, 'bob');
+			await setStarterCeremonyClaim('alice', 1_800_000_000_000);
+			await setStarterCeremonyClaim('bob', 1_800_000_000_000);
+			const firstQueue = await postJson(baseUrl, '/api/matchmaking/queue', queueBody('signed-peer-alice', 'alice'), undefined, aliceCookie);
+			expect(firstQueue.status).toBe(401);
+			expect(firstQueue.body).toMatchObject({ success: false, error: 'Hive matchmaking delegation required' });
+
+			const queuedWithSessionOnly = await postJson(baseUrl, '/api/matchmaking/queue', queueBody('signed-peer-bob', 'bob'), undefined, bobCookie);
+			expect(queuedWithSessionOnly.status).toBe(401);
 		} finally {
 			await closeServer(server);
 		}

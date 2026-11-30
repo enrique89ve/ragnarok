@@ -42,6 +42,8 @@ import {
 	type MatchmakingDelegationProof,
 } from '../../shared/p2pMatchDelegation';
 import { verifyP2PSessionSignature } from '../../shared/p2pSessionSignature';
+import { checkRuntimeCapability } from '../../shared/protocol-core/phaseGate';
+import { getRagnarokServerRuntimeConfig } from '../services/runtimeConfig';
 import { readP2PQueueTokenHeader } from '../../shared/p2pRequestHeaders';
 import {
 	clearP2PActiveMatches,
@@ -403,6 +405,11 @@ function findBestEloMatch(newPlayer: QueuedPlayer): QueuedPlayer | null {
 
 function isSharedServerNetworkEnvironment(): boolean {
 	return process.env.VITE_NETWORK_STAGE === 'testnet' || process.env.VITE_NETWORK_STAGE === 'mainnet';
+}
+
+function requiresHiveMatchAcceptanceSignature(): boolean {
+	if (!isSharedServerNetworkEnvironment()) return false;
+	return checkRuntimeCapability(getRagnarokServerRuntimeConfig(), 'walletInvocation').status === 'allowed';
 }
 
 function isSafeHash(value: unknown): value is string {
@@ -831,7 +838,7 @@ async function verifyMatchAcceptance(
 			? { ok: true }
 			: { ok: false, statusCode: 401, error: 'Invalid local match acceptance signature' };
 	}
-	if (isSharedServerNetworkEnvironment() && (!proof.account || !proof.hiveSig)) {
+	if (requiresHiveMatchAcceptanceSignature() && (!proof.account || !proof.hiveSig)) {
 		return { ok: false, statusCode: 401, error: 'Hive match acceptance signature required' };
 	}
 	if (!proof.hiveSig) return { ok: true };
@@ -935,11 +942,13 @@ router.post('/queue', validateQueuePeerId, requireMatchmakingSession, async (req
 	if (req.body?.delegation !== undefined && !rawDelegation) {
 		return res.status(400).json({ success: false, error: 'Invalid matchmaking delegation proof' });
 	}
-	// Keep the already-authenticated session-only request as a rolling-deploy
-	// compatibility path. The current client always sends a delegation; this
-	// branch can be removed once all deployed clients speak V2.
-	if (isSharedServerNetworkEnvironment() && !rawDelegation && !getHiveWebSessionUsername(req)) {
+	// F1 reuses the Hive web session from login. A second Keychain delegation
+	// is required when wallet invocation is enabled, even if that session exists.
+	if (isSharedServerNetworkEnvironment() && !rawDelegation && requiresHiveMatchAcceptanceSignature()) {
 		return res.status(401).json({ success: false, error: 'Hive matchmaking delegation required' });
+	}
+	if (isSharedServerNetworkEnvironment() && !rawDelegation && !getHiveWebSessionUsername(req)) {
+		return res.status(401).json({ success: false, error: 'Hive web session required for shared-network matchmaking' });
 	}
 	if (rawDelegation) {
 		if (rawDelegation.peerId !== peerId) {

@@ -25,6 +25,7 @@ import {
 	runQuickMatchSingleFlight,
 	resolveQuickMatchAccountId,
 	resolveQuickMatchQueueAccess,
+	shouldRequestMatchmakingKeychain,
 } from './useMatchmaking';
 import { useMatchmakingStore } from '../stores/matchmakingStore';
 import { usePeerStore } from '../stores/peerStore';
@@ -257,6 +258,21 @@ describe('useMatchmaking quick-match access helpers', () => {
 			kind: 'allowed',
 			accountId: null,
 		});
+	});
+
+	it('reuses the Hive web session on F1 instead of opening Keychain for the battle', () => {
+		expect(shouldRequestMatchmakingKeychain({
+			sharedNetwork: true,
+			walletAuthMode: 'unsigned-local',
+		})).toBe(false);
+		expect(shouldRequestMatchmakingKeychain({
+			sharedNetwork: true,
+			walletAuthMode: 'hive-body-auth',
+		})).toBe(true);
+		expect(shouldRequestMatchmakingKeychain({
+			sharedNetwork: false,
+			walletAuthMode: 'hive-body-auth',
+		})).toBe(false);
 	});
 
 	it('builds an unsigned F1 shared-network queue body without Keychain', async () => {

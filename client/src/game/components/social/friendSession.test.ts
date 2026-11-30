@@ -3,6 +3,8 @@ import { ensureFriendSession, invalidateFriendSession } from './friendSession';
 
 vi.mock('@/data/HiveAuth', () => ({
 	signHiveMessage: vi.fn(),
+	getAuthenticatedHiveUsername: vi.fn(() => null),
+	subscribeActiveHiveSession: vi.fn(() => () => undefined),
 }));
 
 const signHiveMessage = vi.mocked(await import('@/data/HiveAuth')).signHiveMessage;

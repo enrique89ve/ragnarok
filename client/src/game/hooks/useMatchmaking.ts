@@ -7,6 +7,9 @@ import { signHiveMessage } from '../../data/HiveAuth';
 import { getHiveKeychainError } from '../../data/HiveKeychain';
 import { getAuthenticatedHiveUsername } from '../../data/HiveSessionIdentity';
 import { isSharedNetworkEnvironment } from '../config/featureFlags';
+import { getRagnarokNetworkConfig } from '../config/networkConfig';
+import { buildRagnarokRuntimeEvidence } from '@shared/runtimeConfig';
+import { resolveWalletInvocationAuthMode, type WalletInvocationAuthMode } from '@shared/protocolPhase';
 import { readP2PMatchTicket, readServerSignedChallenge } from '@shared/p2pAvailability';
 import { isP2PQueueToken, p2pQueueTokenRequestHeaders } from '@shared/p2pRequestHeaders';
 import {
@@ -300,6 +303,19 @@ type MatchmakingDelegationBuildResult = Readonly<{
 	delegation: MatchmakingDelegationProof;
 	ephemeralKey: Awaited<ReturnType<typeof generateEphemeralSigningKey>>;
 }>;
+
+export function shouldRequestMatchmakingKeychain(input: {
+	readonly sharedNetwork: boolean;
+	readonly walletAuthMode: WalletInvocationAuthMode;
+}): boolean {
+	return input.sharedNetwork && input.walletAuthMode === 'hive-body-auth';
+}
+
+function currentQuickMatchWalletAuthMode(): WalletInvocationAuthMode {
+	return resolveWalletInvocationAuthMode(
+		buildRagnarokRuntimeEvidence(getRagnarokNetworkConfig()).phasePolicy,
+	);
+}
 
 export async function buildMatchmakingDelegation(input: {
 	readonly peerId: string;
@@ -690,7 +706,10 @@ export function useMatchmaking() {
 			if (starterReceiptError) return failJoin(starterReceiptError);
 
 			let delegation: MatchmakingDelegationProof | undefined;
-			if (sharedNetwork && p2pAccess.accountId) {
+			if (shouldRequestMatchmakingKeychain({
+				sharedNetwork,
+				walletAuthMode: currentQuickMatchWalletAuthMode(),
+			}) && p2pAccess.accountId) {
 				const accountId = p2pAccess.accountId;
 				const preparation = await prewarmQuickMatch();
 				const cachedDelegation = getCachedMatchmakingDelegation();
@@ -723,7 +742,7 @@ export function useMatchmaking() {
 			} else {
 				if (!recordQuickMatchEvent(searchIntentId, 'keychain_authorization_approved', {
 					cached: true,
-					mode: 'local',
+					mode: sharedNetwork ? 'web-session' : 'local',
 				})) return failJoin('Quick Match authorization state is no longer valid. Try again.');
 			}
 
@@ -828,7 +847,10 @@ export function useMatchmaking() {
 				await loadWasmEngine();
 				const [rulesetHash] = await Promise.all([getCardRegistryHash()]);
 				const account = getAuthenticatedHiveUsername() ?? hiveUsername ?? undefined;
-				if (isSharedNetworkEnvironment()) {
+				if (shouldRequestMatchmakingKeychain({
+					sharedNetwork: isSharedNetworkEnvironment(),
+					walletAuthMode: currentQuickMatchWalletAuthMode(),
+				})) {
 					const delegation = getCachedMatchmakingDelegation();
 					if (!delegation || delegation.delegation.expiresAt <= Date.now()) {
 						throw new Error('Matchmaking authorization expired; search again to accept this offer.');

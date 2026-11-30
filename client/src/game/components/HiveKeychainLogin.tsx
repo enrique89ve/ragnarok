@@ -130,10 +130,12 @@ export function HiveKeychainLogin({ onConnected }: HiveKeychainLoginProps = {}) 
 	};
 
 	const handleLogout = () => {
-		void stopHiveBridgeSync();
-		void closeHiveWebSession();
-		clearActiveHiveSession();
-		logout();
+		void (async () => {
+			await stopHiveBridgeSync();
+			await closeHiveWebSession();
+			clearActiveHiveSession();
+			logout();
+		})();
 	};
 
 	if (user) {

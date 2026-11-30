@@ -5,6 +5,7 @@ import {
 	clearHiveWebSessionsForTests,
 	getHiveWebSessionUsernameFromCookie,
 	issueHiveWebSession,
+	rotateHiveWebSession,
 } from './hiveWebSession';
 
 describe('Hive web session lifetime', () => {
@@ -35,6 +36,22 @@ describe('Hive web session lifetime', () => {
 		expect(getHiveWebSessionUsernameFromCookie(
 			`ragnarok-hive-session=${alice}; ragnarok-hive-session=${bob}`,
 		)).toBeNull();
+	});
+
+	it('replaces the presented login session instead of leaving the old token alive', () => {
+		const first = { cookie: vi.fn(), clearCookie: vi.fn() };
+		issueHiveWebSession(first as never, 'alice');
+		const alice = first.cookie.mock.calls[0]?.[1] as string;
+		const request = { headers: { cookie: `ragnarok-hive-session=${alice}` } };
+		const second = { cookie: vi.fn(), clearCookie: vi.fn() };
+
+		rotateHiveWebSession(request as never, second as never, 'bob');
+		const bob = second.cookie.mock.calls[0]?.[1] as string;
+
+		expect(bob).toBeTruthy();
+		expect(bob).not.toBe(alice);
+		expect(getHiveWebSessionUsernameFromCookie(`ragnarok-hive-session=${alice}`)).toBeNull();
+		expect(getHiveWebSessionUsernameFromCookie(`ragnarok-hive-session=${bob}`)).toBe('bob');
 	});
 
 	it('ignores a session cookie buried in an oversized cookie header', () => {

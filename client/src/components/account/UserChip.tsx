@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { LogOut, Settings, Users } from 'lucide-react';
 import { clearActiveHiveSession } from '@/data/HiveAuth';
+import { closeHiveWebSession } from '@/data/hiveWebSession';
 import { useHiveDataStore } from '@/data/HiveDataLayer';
 import { routes } from '@/lib/routes';
 import { getNFTBridge } from '@/game/nft';
@@ -116,21 +117,21 @@ export function UserChip({
 		};
 	}, [open]);
 
-	const endSession = () => {
-		void stopHiveBridgeSync();
+	const endSession = async () => {
+		await stopHiveBridgeSync();
+		await closeHiveWebSession();
 		clearActiveHiveSession();
 		useHiveDataStore.getState().logout();
 	};
 
 	const disconnect = () => {
 		setOpen(false);
-		endSession();
+		void endSession();
 	};
 
 	const switchAccount = () => {
 		setOpen(false);
-		endSession();
-		onSwitchAccount?.();
+		void endSession().then(() => onSwitchAccount?.());
 	};
 
 	const menu = open && menuStyle && typeof document !== 'undefined'

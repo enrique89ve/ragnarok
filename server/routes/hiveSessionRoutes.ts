@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { isTimestampFresh, isValidHiveUsername, verifyHiveAuth } from '../services/hiveAuth';
-import { clearHiveWebSession, getHiveWebSessionUsername, issueHiveWebSession } from '../services/hiveWebSession';
+import { clearHiveWebSession, getHiveWebSessionUsername, rotateHiveWebSession } from '../services/hiveWebSession';
 import { normalizeHiveUsername } from '../../shared/p2pAvailability';
 
 const router = Router();
@@ -30,7 +30,7 @@ router.post('/login', async (req: Request, res: Response) => {
 			error: auth.error === 'network_error' ? 'Hive auth service unavailable' : 'Invalid Hive login proof',
 		});
 	}
-	issueHiveWebSession(res, username);
+	rotateHiveWebSession(req, res, username);
 	return res.json({ success: true, username });
 });
 

@@ -2112,7 +2112,7 @@ export function useWireSync() {
 								? Boolean(localDelegation
 									&& localDelegation.delegationId === localProof.delegationId
 									&& localDelegation.account === localProof.account)
-								: Boolean(localProof.account && localProof.hiveSig);
+								: Boolean(localProof.account && (localProof.hiveSig || !shouldRequestP2PSessionAuthorizePrompt()));
 							if (isSharedNetworkEnvironment() && !localProofIsAuthorized) {
 								usePeerStore.getState().setP2pSessionAuthorization({
 									localAuthorized: false,
@@ -3721,8 +3721,10 @@ export function useWireSync() {
 									);
 									acceptanceValid = hiveValid && sessionValid;
 								}
-							} else if (!remoteAcceptance.account || !remoteAcceptance.hiveSig) {
+							} else if (!remoteAcceptance.account || (!remoteAcceptance.hiveSig && shouldRequestP2PSessionAuthorizePrompt())) {
 								acceptanceValid = false;
+							} else if (!remoteAcceptance.hiveSig) {
+								acceptanceValid = true;
 							} else {
 								const { hiveSig, ...payload } = remoteAcceptance;
 								acceptanceValid = await verifyHiveSignature(
