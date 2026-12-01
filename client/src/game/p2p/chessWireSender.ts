@@ -95,17 +95,6 @@ export function setChessGameplaySigner(signer: ChessGameplaySigner | null): void
 }
 
 /**
- * Snapshot the local chess board for hashing. The combat store's
- * `boardState` is `ChessBoardState extends ChessBoardSnapshot<ChessPiece>`,
- * so the rich pieces satisfy the structural protocol-piece contract; the
- * canonicalizer reads only protocol fields by virtue of its generic
- * constraint, ignoring rich client overlays.
- */
-function readChessSnapshot(): ReturnType<typeof useUnifiedCombatStore.getState>['boardState'] | null {
-	return useUnifiedCombatStore.getState().boardState ?? null;
-}
-
-/**
  * Brand for `ChessPrevHashes`. Module-private real Symbol (not just a
  * type-level `declare`) so the brand survives JS emission — using
  * `declare const ... : unique symbol` would compile fine but crash at
@@ -145,7 +134,8 @@ export function captureChessPrevHashes(): ChessPrevHashes {
 		useGameStore.getState().gameState,
 		isCardsAuthority,
 	);
-	const chess = computeChessPrevStateHash(readChessSnapshot());
+	const combat = useUnifiedCombatStore.getState();
+	const chess = computeChessPrevStateHash(combat.boardState, combat.allActiveMines);
 	return {
 		[ChessPrevHashesBrand]: true,
 		chess,

@@ -31,7 +31,13 @@ export type ChessAction =
 			readonly to: ChessBoardPosition;
 	  }
 	| { readonly kind: 'promote'; readonly pieceId: string; readonly to: ChessPieceType }
-	| { readonly kind: 'endTurn' };
+	| { readonly kind: 'endTurn' }
+	| {
+			readonly kind: 'resolveCombat';
+			readonly winnerId: string;
+			readonly loserId: string;
+			readonly to: ChessBoardPosition;
+	  };
 
 export type ChessRejection =
 	| 'no-such-piece'
@@ -159,6 +165,42 @@ const reducePromote = <P extends ChessProtocolPiece>(
 	return { ok: true, state: refreshDerived(state, nextPieces) };
 };
 
+const reduceResolveCombat = <P extends ChessProtocolPiece>(
+	state: ChessBoardSnapshot<P>,
+	winnerId: string,
+	loserId: string,
+	to: ChessBoardPosition
+): ChessReduceResult<P> => {
+	const winner = state.pieces.find(p => p.id === winnerId);
+	const loser = state.pieces.find(p => p.id === loserId);
+	if (!winner || !loser) return { ok: false, reason: 'no-such-piece' };
+	if (winner.id === loser.id || winner.owner === loser.owner) {
+		return { ok: false, reason: 'illegal-target' };
+	}
+
+	const attackerWon = winner.owner === state.currentTurn;
+	const defenderWon = loser.owner === state.currentTurn;
+	if (!attackerWon && !defenderWon) return { ok: false, reason: 'wrong-turn' };
+
+	const nextPieces: P[] = attackerWon
+		? state.pieces
+			.filter(p => p.id !== loserId)
+			.map(p => (p.id === winnerId ? { ...p, position: to, hasMoved: true } : p))
+		: state.pieces.filter(p => p.id !== loserId);
+
+	const derived = refreshDerived(
+		{ ...state, moveCount: state.moveCount + 1, gameStatus: 'playing' },
+		nextPieces
+	);
+	return {
+		ok: true,
+		state: {
+			...derived,
+			gameStatus: derived.gameStatus === 'combat' ? 'playing' : derived.gameStatus,
+		},
+	};
+};
+
 const reduceEndTurn = <P extends ChessProtocolPiece>(
 	state: ChessBoardSnapshot<P>
 ): ChessReduceResult<P> => {
@@ -187,5 +229,7 @@ export const applyChessAction = <P extends ChessProtocolPiece>(
 			return reducePromote(state, action.pieceId, action.to);
 		case 'endTurn':
 			return reduceEndTurn(state);
+		case 'resolveCombat':
+			return reduceResolveCombat(state, action.winnerId, action.loserId, action.to);
 	}
 };

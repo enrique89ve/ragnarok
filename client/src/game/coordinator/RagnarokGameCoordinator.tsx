@@ -18,6 +18,7 @@ import { useUnifiedCombatStore } from '../stores/unifiedCombatStore';
 import { useGameFlowStore } from '../stores/gameFlowStore';
 import { usePeerStore } from '../stores/peerStore';
 import { debug } from '../config/debugConfig';
+import { isDevBuild } from '../config/buildMode';
 import {
   selectArmy,
   selectDeckCardIds,
@@ -31,7 +32,6 @@ import { ensureCanonicalP2PChessBoard } from '../p2p/p2pChessBoardBinding';
 import { clearP2PMatchResume } from '../p2p/p2pMatchResume';
 import { buildPokerEntryCombatId, usePokerEntryApproval } from '../p2p/usePokerEntryApproval';
 import { cryptoIdGen, cryptoRng } from '../utils/seededRng';
-import { getNoLegalMovesStatus } from '@shared/protocol-core/chess';
 import type { PhaseCheckpointPhase } from '@shared/p2p-wire/phaseCheckpoint';
 import { resolveHeroPortrait } from '../utils/art/artMapping';
 import { useP2PActions } from '../context/useP2PActions';
@@ -74,7 +74,7 @@ import {
 } from '../components/chess/vsScreenTiming';
 import { preloadMulliganHandArt } from '../utils/preloadMulliganHandArt';
 import { OPENING_HAND_BACKDROP_PATH } from '../components/openingHandBackdropArt';
-import { beginPokerBoardSurfaceSession } from '../poker/visuals/pokerBoardSurfaceSession';
+import { beginPokerBoardSurfaceSession, endPokerBoardSurfaceSession } from '../poker/visuals/pokerBoardSurfaceSession';
 import { preloadImages } from '../utils/assetPreloader';
 import { CombatPhasesLazyFallback } from '../components/chess/phases/PokerCombatPhaseSuspenseFallback';
 import {
@@ -303,12 +303,16 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
     readonly fromPhase: PhaseCheckpointPhase;
     readonly toPhase: PhaseCheckpointPhase;
     readonly apply: () => void;
+    readonly rollback?: () => void;
   }): void => {
     if (!isP2PConnected) {
       input.apply();
       return;
     }
-    if (phaseTransitionGateRef.current) return;
+    if (phaseTransitionGateRef.current) {
+      input.rollback?.();
+      return;
+    }
 
     const stateRoot = capturePhaseBoundaryStateRoot({
       fromPhase: input.fromPhase,
@@ -316,6 +320,7 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
       isCardsAuthority: useGameStore.getState().myCanonicalSide === 'player',
     });
     if (!stateRoot) {
+      input.rollback?.();
       GameEventBus.emitNotification({
         level: 'error',
         message: 'Phase verification unavailable. The match is paused safely.',
@@ -333,6 +338,7 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
         input.apply();
         return;
       }
+      input.rollback?.();
       GameEventBus.emitNotification({
         level: 'error',
         message: result.status === 'disputed'
@@ -425,6 +431,42 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
   const pokerSlotsSwapped = useUnifiedCombatStore(s => s.pokerSlotsSwapped);
   const setPokerSlotsSwapped = useUnifiedCombatStore(s => s.setPokerSlotsSwapped);
   const turnCount = useUnifiedCombatStore(s => s.playerTurnCount);
+  const technicalEndEventRef = useRef<string | null>(null);
+  const technicalBattleResult = usePeerStore(s => {
+    const result = s.battleLifecycle?.result;
+    if (!result || (result.kind !== 'technical_abandonment' && result.kind !== 'technical_no_contest')) return null;
+    return result;
+  });
+  useEffect(() => {
+    if (!technicalBattleResult || !ctx) return;
+    if (technicalEndEventRef.current === technicalBattleResult.eventId) return;
+    technicalEndEventRef.current = technicalBattleResult.eventId;
+    const noContest = technicalBattleResult.kind === 'technical_no_contest';
+    const myPeerId = usePeerStore.getState().myPeerId;
+    const localWon = technicalBattleResult.kind === 'technical_abandonment'
+      && technicalBattleResult.winnerId === myPeerId;
+    const flowTag = useGameFlowStore.getState().current?.tag;
+    matchEndController.forceCommit({
+      ctx,
+      iWon: localWon,
+      isDraw: noContest,
+      turnCount,
+      fromPhase: flowTag === 'poker_combat' ? 'poker_combat' : 'chess',
+      commitMode: 'phase-checkpoint',
+      delayMs: 0,
+      abandoned: true,
+      finalGameState: useGameStore.getState().gameState ?? undefined,
+    });
+    const gameState = useGameStore.getState().gameState;
+    if (!gameState || gameState.gamePhase === 'game_over') return;
+    useGameStore.setState({
+      gameState: {
+        ...gameState,
+        gamePhase: 'game_over',
+        winner: noContest ? 'draw' : localWon ? 'player' : 'opponent',
+      },
+    });
+  }, [technicalBattleResult, ctx, turnCount, matchEndController]);
   const incrementPlayerTurn = useUnifiedCombatStore(s => s.incrementPlayerTurn);
   const resetPlayerTurnCount = useUnifiedCombatStore(s => s.resetPlayerTurnCount);
   const bossRulesApplied = useCampaignStore(s => s.bossRulesApplied);
@@ -445,7 +487,6 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
     updatePieceStamina,
     updatePieceHealth,
     incrementAllStamina,
-    setGameStatus,
     nextTurn
   } = useChessCombatAdapter();
 
@@ -671,6 +712,7 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
     setPokerSlotsSwapped(handoff.slotsSwapped);
     initializeCombatFromPayload(adapterInit);
     beginPokerBoardSurfaceSession(handoff);
+    useUnifiedCombatStore.getState().completeFirstStrike();
 
     runPhaseTransition({
       fromPhase: 'chess',
@@ -680,8 +722,13 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
         dispatchFlow({ type: 'VS_COMPLETE', handoff });
         playAudioCue('frontline_tactical_sting');
       },
+      rollback: () => {
+        endCombat();
+        endPokerBoardSurfaceSession();
+        setPokerSlotsSwapped(false);
+      },
     });
-  }, [playerArmy, opponentArmy, initializeCombatFromPayload, playAudioCue, stopBackgroundMusic, setPokerSlotsSwapped, dispatchFlow, matchSeed, p2pPerspective, runPhaseTransition]);
+  }, [playerArmy, opponentArmy, initializeCombatFromPayload, playAudioCue, stopBackgroundMusic, setPokerSlotsSwapped, dispatchFlow, matchSeed, p2pPerspective, runPhaseTransition, endCombat]);
 
   const completeLocalPokerEntryRef = useRef(completePokerEntry);
   useEffect(() => {
@@ -710,6 +757,15 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
       unsubscribe();
     };
   }, [ctx?.matchId, isP2PMatch]);
+
+  const firstStrikeOpen = useUnifiedCombatStore(s =>
+    s.pokerCombatState?.firstStrike?.completed === false,
+  );
+  const openingMulliganGating = useGameStore(s => isOpeningMulliganGatingPoker(s.gameState));
+  useEffect(() => {
+    if (!firstStrikeOpen || openingMulliganGating) return;
+    useUnifiedCombatStore.getState().completeFirstStrike();
+  }, [firstStrikeOpen, openingMulliganGating]);
 
   const pokerEntryCombatId = useMemo(() => {
     if (!ctx?.matchId || flowState?.tag !== 'vs_screen') return null;
@@ -1023,18 +1079,6 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
     playSoundEffect('card_draw');
   }, [pendingCombat, pendingAttackAnimation, boardState.gameStatus, flowState, playSoundEffect, dispatchFlow]);
 
-  useEffect(() => {
-    if (flowState?.tag === 'chess' && boardState.gameStatus === 'playing') {
-      const currentSide = boardState.currentTurn;
-      const terminalStatus = getNoLegalMovesStatus(currentSide, boardState.pieces);
-
-      if (terminalStatus !== 'playing') {
-        debug.chess(`${currentSide} has no valid moves - ${terminalStatus}`);
-        setGameStatus(terminalStatus);
-      }
-    }
-  }, [flowState, boardState.currentTurn, boardState.gameStatus, boardState.pieces, setGameStatus]);
-
   const handleRestart = useCallback(() => {
     if (isP2PConnected) {
       const confirmed = window.confirm(
@@ -1239,7 +1283,7 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
 	}, [handleConfirmExit, isP2PMatch]);
 
   useEffect(() => {
-    if (!import.meta.env.DEV || !flowState?.tag) return;
+    if (!isDevBuild() || !flowState?.tag) return;
     performance.mark(`ragnarok-flow:${flowState.tag}`);
   }, [flowState?.tag]);
 

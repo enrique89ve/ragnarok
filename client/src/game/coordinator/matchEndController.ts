@@ -100,8 +100,8 @@ export function matchEndCommitPlan(request: MatchEndRequest): {
 } {
 	const usePhaseCheckpoint = request.commitMode === 'phase-checkpoint';
 	return {
-		runLifecycle: usePhaseCheckpoint && request.ctx !== null && !request.isDraw,
-		markDailyQuests: usePhaseCheckpoint,
+		runLifecycle: usePhaseCheckpoint && request.ctx !== null && !request.isDraw && !request.abandoned,
+		markDailyQuests: usePhaseCheckpoint && !request.abandoned,
 		usePhaseCheckpoint,
 	};
 }

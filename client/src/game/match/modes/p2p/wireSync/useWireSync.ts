@@ -146,6 +146,7 @@ import { getCachedMatchAcceptance, getCachedMatchmakingDelegation } from '../../
 import { buildMatchAcceptanceMessage, buildMatchAcceptanceV2Message, readMatchAcceptanceProof } from '../../../../../../../shared/p2pMatchAcceptance';
 import { isCurrentMatchmakingDelegation, readMatchmakingDelegationProof, buildMatchmakingDelegationMessage } from '@shared/p2pMatchDelegation';
 import { verifyEnvelope } from '../../../../protocol/sessionKey';
+import { classifyGameplaySendFailure, projectWireCommand } from '../../../../protocol/projectWireCommand';
 import { signGameplayEnvelope, verifyGameplayEnvelope } from '../../../../protocol/signedGameplayEnvelope';
 import { useMatchmakingStore } from '../../../../stores/matchmakingStore';
 import {
@@ -581,7 +582,7 @@ export function useWireSync() {
 			},
 			hashes: {
 				cards: computeCardsPrevStateHash(currentGameState, isCardsCanonicalPlayerFrame) || null,
-				chess: computeChessPrevStateHash(currentChessBoardState) || null,
+				chess: computeChessPrevStateHash(currentChessBoardState, useUnifiedCombatStore.getState().allActiveMines) || null,
 				poker: pokerHash,
 			},
 			result: battleLifecycle?.result ?? null,
@@ -1865,8 +1866,9 @@ export function useWireSync() {
 					// ready; '' from local = same on receiver). Skip rather than
 					// reject — periodic beacon will retry in 2s.
 					if (data.chessStateHash.length > 0 && shouldCompareDomainRevision(localLogicalClock, data.logicalClock, 'chess')) {
-						const localChessSnapshot = useUnifiedCombatStore.getState().boardState ?? null;
-						const myChessHash = computeChessPrevStateHash(localChessSnapshot);
+						const localCombat = useUnifiedCombatStore.getState();
+						const localChessSnapshot = localCombat.boardState ?? null;
+						const myChessHash = computeChessPrevStateHash(localChessSnapshot, localCombat.allActiveMines);
 						const localChessMoveCount = localChessSnapshot?.moveCount ?? -1;
 						// Skip when the beacon is from a different chess turn than
 						// our local state. The 2s beacon period is much slower than
@@ -2356,12 +2358,18 @@ export function useWireSync() {
 							reject('signer_pubkey_mismatch');
 							break;
 						}
+						const coincidedCommand = projectWireCommand(data.command);
+						if (!coincidedCommand.ok) {
+							quarantineP2PSession(`remote_command_coincidence_${coincidedCommand.reason}`);
+							reject(coincidedCommand.reason);
+							break;
+						}
 						if (!await verifyGameplayEnvelope({
 							matchId: data.matchId,
 							seq: data.seq,
 							commandId: data.commandId,
 							prevStateHash: data.prevStateHash,
-							command: data.command,
+							command: coincidedCommand.command,
 						}, data.signature, data.signerPubkey)) {
 							reject('invalid_gameplay_signature');
 							break;
@@ -2443,7 +2451,7 @@ export function useWireSync() {
 						actionTimestampsRef.current.push(nowEnvelope);
 						lastCardsCommandAtRef.current = nowEnvelope;
 
-							const wireCommand = data.command;
+							const wireCommand = coincidedCommand.command;
 							if (!wireCommand || typeof wireCommand !== 'object') {
 								quarantineP2PSession('remote_command_malformed');
 								reject('malformed_command');
@@ -2950,8 +2958,9 @@ export function useWireSync() {
 							reject('match_terminal');
 							break;
 						}
-						const localChessSnapshot = useUnifiedCombatStore.getState().boardState ?? null;
-						const localChessHash = computeChessPrevStateHash(localChessSnapshot);
+						const localCombat = useUnifiedCombatStore.getState();
+						const localChessSnapshot = localCombat.boardState ?? null;
+						const localChessHash = computeChessPrevStateHash(localChessSnapshot, localCombat.allActiveMines);
 						const localCardsHash = computeCardsPrevStateHash(
 							useGameStore.getState().gameState,
 								isCardsCanonicalPlayerFrameRef.current,
@@ -4356,13 +4365,22 @@ export function useWireSync() {
 				quarantineP2PSession('local_cards_prev_state_hash_unavailable');
 				return null;
 			}
+			// Both peers project the command through the same parameter table.
+			// The second pass must match the first, so optional undefined fields
+			// never reach the signature domain.
+			const coincided = projectWireCommand(command);
+			if (!coincided.ok) {
+				quarantineP2PSession(`cards_command_coincidence_${coincided.reason}`);
+				return null;
+			}
+			const wireCommand = coincided.command;
 			const unsignedEnvelope = {
 				type: 'game_command' as const,
 				matchId,
 				seq: outgoingSeqCounter,
 				commandId: crypto.randomUUID(),
 				prevStateHash,
-				command,
+				command: wireCommand,
 			};
 			const signature = await signGameplayEnvelope(unsignedEnvelope, key);
 			if (usePeerStore.getState().connectionState !== 'connected'
@@ -4501,12 +4519,9 @@ export function useWireSync() {
 					}
 				})
 				.catch((error: unknown) => {
-					// A canonical cards action is never allowed to become local-only
-					// when signing or transport preparation fails. Quarantine the
-					// current P2P match and surface the same fail-closed state used by
-					// chess/poker integrity checks.
-					debug.error('[wireSync] cards command signing failed; quarantining P2P session', error);
-					quarantineP2PSession(`cards_command_signing_failed_${command.type}`);
+					const failure = classifyGameplaySendFailure(error);
+					debug.error('[wireSync] cards command send failed; quarantining P2P session', error);
+					quarantineP2PSession(`cards_command_${failure}_${command.type}`);
 				})
 				.finally(() => {
 					if (localCardsCommandPendingRef.current === submitted) localCardsCommandPendingRef.current = null;
@@ -4965,8 +4980,9 @@ export function useWireSync() {
 					// drift while idle (no chess move, no game_command). Sync hash
 					// over the local boardState; '' under WASM-not-ready / no-chess-
 					// phase races so the receiver can skip rather than reject.
-					const chessSnapshot = useUnifiedCombatStore.getState().boardState ?? null;
-					const chessStateHash = computeChessPrevStateHash(chessSnapshot);
+					const chessCombat = useUnifiedCombatStore.getState();
+					const chessSnapshot = chessCombat.boardState ?? null;
+					const chessStateHash = computeChessPrevStateHash(chessSnapshot, chessCombat.allActiveMines);
 					// Stamp the snapshot's moveCount alongside the hash so the receiver
 					// can skip the compare when it's on a different chess turn (in-
 					// flight envelopes faster than 2s beacon → near-permanent stale-
@@ -5153,7 +5169,7 @@ export function useWireSync() {
 			return acceptedByRelay;
 		} catch (error) {
 			debug.warn('[wireSync] poker gameplay signing/send failed', error);
-			quarantineP2PSession('poker_action_signing_failed');
+			quarantineP2PSession(`poker_action_${classifyGameplaySendFailure(error)}`);
 			return false;
 		} finally {
 			pokerActionSignPendingRef.current = false;

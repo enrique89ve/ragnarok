@@ -249,18 +249,11 @@ export const MultiplayerGame: React.FC = () => {
 						: 'Technical defeat: the reconnect window expired.',
 			duration: 6_000,
 		});
-		const flow = useGameFlowStore.getState().current;
-		if (flow?.tag === 'chess' || flow?.tag === 'vs_screen' || flow?.tag === 'poker_combat') {
-			useGameFlowStore.getState().dispatch({ type: 'GAME_ENDED', initialSub: 'result' });
-		}
-
 		const { gameState } = useGameStore.getState();
-		if (!gameState || gameState.gamePhase === 'game_over') return;
+		if (!gameState) return;
 		useGameStore.setState({
 			gameState: {
 				...gameState,
-				gamePhase: 'game_over',
-				winner: noContest ? 'draw' : localWon ? 'player' : 'opponent',
 				gameLog: [
 					...gameState.gameLog,
 					{

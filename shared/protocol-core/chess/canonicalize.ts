@@ -26,11 +26,9 @@
  * What is NOT covered (deliberately, per the `state.ts` doc — "no
  * hero/health/element/deck data here"):
  *
- *   - piece.health / piece.element / piece.stamina — these live on the
- *     rich client `ChessPiece`, not on `ChessProtocolPiece`. A hostile peer
- *     can mutate them locally without changing this hash. Closing that
- *     blind spot is a separate workstream (analogous to the cards-side
- *     equipment/hero blind spot called out in TD-27c-cards `ca5dff8`).
+ *   - piece.health / piece.element / piece.stamina and mines are outside
+ *     this geometry snapshot. Command hashes use `canonicalChessCommandRoot`,
+ *     which binds those fields.
  *   - UI overlays: selection, move highlights, animation timers. By
  *     construction (the `ChessBoardSnapshot` type does not carry them).
  *
@@ -107,4 +105,83 @@ export function canonicalChessSnapshot<P extends ChessProtocolPiece>(
 		'"pieces":' + piecesJson,
 	];
 	return '{' + parts.join(',') + '}';
+}
+
+export interface ChessCommandHashPiece extends ChessProtocolPiece {
+	readonly health: number;
+	readonly maxHealth: number;
+	readonly stamina: number;
+	readonly element: string;
+}
+
+export interface ChessCommandHashMine {
+	readonly id: string;
+	readonly owner: string;
+	readonly kingId: string;
+	readonly centerPosition: { readonly row: number; readonly col: number };
+	readonly affectedTiles: ReadonlyArray<{ readonly row: number; readonly col: number }>;
+	readonly staPenalty: number;
+	readonly manaBoost: number;
+	readonly placedOnTurn: number;
+	readonly expiresOnTurn: number;
+	readonly triggered: boolean;
+}
+
+function canonicalPosition(position: { readonly row: number; readonly col: number }): string {
+	return '{"col":' + String(position.col) + ',"row":' + String(position.row) + '}';
+}
+
+function canonicalCommandPiece(piece: ChessCommandHashPiece): string {
+	const parts: string[] = [
+		'"element":' + escapeJsonString(piece.element),
+		'"hasMoved":' + (piece.hasMoved ? 'true' : 'false'),
+		'"health":' + String(piece.health),
+		'"id":' + escapeJsonString(piece.id),
+		'"maxHealth":' + String(piece.maxHealth),
+		'"owner":' + escapeJsonString(piece.owner),
+		'"position":' + canonicalPosition(piece.position),
+		'"stamina":' + String(piece.stamina),
+		'"type":' + escapeJsonString(piece.type),
+	];
+	return '{' + parts.join(',') + '}';
+}
+
+function canonicalMine(mine: ChessCommandHashMine): string {
+	const tiles = [...mine.affectedTiles]
+		.sort((left, right) => left.row - right.row || left.col - right.col)
+		.map(canonicalPosition)
+		.join(',');
+	const parts: string[] = [
+		'"affectedTiles":[' + tiles + ']',
+		'"centerPosition":' + canonicalPosition(mine.centerPosition),
+		'"expiresOnTurn":' + String(mine.expiresOnTurn),
+		'"id":' + escapeJsonString(mine.id),
+		'"kingId":' + escapeJsonString(mine.kingId),
+		'"manaBoost":' + String(mine.manaBoost),
+		'"owner":' + escapeJsonString(mine.owner),
+		'"placedOnTurn":' + String(mine.placedOnTurn),
+		'"staPenalty":' + String(mine.staPenalty),
+		'"triggered":' + (mine.triggered ? 'true' : 'false'),
+	];
+	return '{' + parts.join(',') + '}';
+}
+
+export function canonicalChessCommandRoot<P extends ChessCommandHashPiece>(
+	snapshot: ChessBoardSnapshot<P>,
+	mines: ReadonlyArray<ChessCommandHashMine>,
+): string {
+	const geometry = canonicalChessSnapshot(snapshot);
+	const pieces = [...snapshot.pieces]
+		.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+		.map(canonicalCommandPiece)
+		.join(',');
+	const mineJson = [...mines]
+		.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+		.map(canonicalMine)
+		.join(',');
+	return '{'
+		+ '"geometry":' + geometry
+		+ ',"mines":[' + mineJson + ']'
+		+ ',"pieces":[' + pieces + ']'
+		+ '}';
 }

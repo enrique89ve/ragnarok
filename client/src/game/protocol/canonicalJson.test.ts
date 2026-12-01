@@ -14,7 +14,7 @@ import { describe, it, expect } from 'vitest';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-import { canonicalize } from './canonicalJson';
+import { canonicalize, omitUndefinedForCanonical } from './canonicalJson';
 
 const sha256Hex = (s: string): string =>
 	bytesToHex(sha256(new TextEncoder().encode(s)));
@@ -117,6 +117,45 @@ describe('canonicalize — rejected types', () => {
 
 	it('throws when a nested object contains an undefined value', () => {
 		expect(() => canonicalize({ a: 1, b: undefined })).toThrow(/undefined/);
+	});
+
+	it('throws on a play_card command that still carries optional undefined fields', () => {
+		const command = {
+			type: 'play_card',
+			cardId: 'card-1',
+			targetId: undefined,
+			targetType: undefined,
+			insertionIndex: 2,
+			payWithBlood: false,
+		};
+		expect(() => canonicalize(command)).toThrow(/undefined value at key "targetId"/);
+	});
+
+	it('omits undefined keys so a play_card command can be signed', () => {
+		const command = {
+			type: 'play_card',
+			cardId: 'card-1',
+			targetId: undefined,
+			targetType: undefined,
+			insertionIndex: 2,
+			payWithBlood: false,
+		};
+		expect(canonicalize(omitUndefinedForCanonical(command))).toBe(
+			'{"cardId":"card-1","insertionIndex":2,"payWithBlood":false,"type":"play_card"}',
+		);
+	});
+
+	it('keeps null and false while dropping nested undefined keys', () => {
+		expect(omitUndefinedForCanonical({
+			keepNull: null,
+			keepFalse: false,
+			drop: undefined,
+			nested: { stay: 0, gone: undefined },
+		})).toEqual({
+			keepNull: null,
+			keepFalse: false,
+			nested: { stay: 0 },
+		});
 	});
 
 	it('throws on class instances (non-plain object)', () => {

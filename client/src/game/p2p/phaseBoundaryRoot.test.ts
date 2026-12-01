@@ -96,7 +96,7 @@ function attackerView(): PokerCombatState {
 		foldWinner: 'player',
 		activePlayerId: 'attacker-id',
 		actionsThisRound: 1,
-		blindConfig: { bigBlind: 10, smallBlind: 5, ante: 0.5 },
+		blindConfig: { bigBlind: 10, smallBlind: 5, ante: 1 },
 		playerPosition: 'small_blind',
 		opponentPosition: 'big_blind',
 		blindsPosted: true,

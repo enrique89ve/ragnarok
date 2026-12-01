@@ -128,3 +128,27 @@ function serializeValue(value: unknown): string {
 export function canonicalize(value: unknown): string {
 	return serializeValue(value);
 }
+
+/**
+ * Drop `undefined` object keys before signing or sending.
+ *
+ * `canonicalize` rejects `undefined` on purpose. JSON omits those keys, so a
+ * signature over a command that still contains them cannot match the command
+ * the peer parses. Optional wire fields must be absent, not present-as-undefined.
+ * `null`, `false` and `0` stay.
+ */
+export function omitUndefinedForCanonical<T>(value: T): T {
+	return omitUndefinedValue(value) as T;
+}
+
+function omitUndefinedValue(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(omitUndefinedValue);
+	if (!isPlainObject(value)) return value;
+	const out: Record<string, unknown> = {};
+	for (const key of Object.keys(value)) {
+		const child = value[key];
+		if (child === undefined) continue;
+		out[key] = omitUndefinedValue(child);
+	}
+	return out;
+}

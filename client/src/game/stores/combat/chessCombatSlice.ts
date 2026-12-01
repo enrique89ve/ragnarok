@@ -37,10 +37,27 @@ import {
   isCheckmate as pureIsCheckmate,
   checkPawnPromotion as pureCheckPawnPromotion,
   checkWinCondition as pureCheckWinCondition,
-  applyChessAction
+  applyChessAction,
+  getNoLegalMovesStatus,
 } from '@shared/protocol-core/chess';
 import type { ChessReduceResult } from '@shared/protocol-core/chess';
 import { isChessAttackInstantKill } from '@shared/p2p-wire/chess';
+
+function stampNoLegalMoves(
+  get: () => UnifiedCombatStore,
+  set: (partial: Partial<UnifiedCombatStore>) => void,
+): void {
+  const board = get().boardState;
+  if (board.gameStatus !== 'playing') return;
+  const terminal = getNoLegalMovesStatus(board.currentTurn, board.pieces);
+  if (terminal === 'playing') return;
+  set({
+    boardState: {
+      ...get().boardState,
+      gameStatus: terminal,
+    },
+  });
+}
 
 export interface ChessAttackResolutionInput {
   attacker: ChessPiece;
@@ -702,7 +719,8 @@ export const createChessCombatSlice: StateCreator<
     });
 
     // Clear expired mines at end of turn (King Divine Command System)
-    state.clearExpiredMines(state.boardState.moveCount);
+    state.clearExpiredMines(get().boardState.moveCount);
+    stampNoLegalMoves(get, set);
   },
 
   checkWinCondition: (): ChessGameStatus => pureCheckWinCondition(get().boardState.pieces),
@@ -741,54 +759,42 @@ export const createChessCombatSlice: StateCreator<
 
     if (!pendingCombat) return;
 
-    state.removePiece(result.loser.id);
-    state.updatePieceHealth(result.winner.id, result.winnerNewHealth);
-
-    if (result.winner.id === pendingCombat.attacker.id) {
-      const updatedPieces = get().boardState.pieces.map(piece => {
-        if (piece.id === pendingCombat.attacker.id) {
-          return {
-            ...piece,
-            position: pendingCombat.defenderPosition,
-            hasMoved: true
-          };
-        }
-        return piece;
-      });
-      
-      set({
-        boardState: {
-          ...get().boardState,
-          pieces: updatedPieces,
-          moveCount: get().boardState.moveCount + 1
-        }
-      });
-      
-      get().incrementAllStamina();
-      
-      const movedPiece = get().boardState.pieces.find(p => p.id === pendingCombat.attacker.id);
-      if (movedPiece && get().checkPawnPromotion(movedPiece)) {
-        debug.chess(`[Chess] Pawn promoted to Queen after combat at (${movedPiece.position.row}, ${movedPiece.position.col})`);
-        get().promotePawn(movedPiece.id, 'queen');
-        get().updateCheckStatus();
-      }
+    const reduced = applyChessAction(state.boardState, {
+      kind: 'resolveCombat',
+      winnerId: result.winner.id,
+      loserId: result.loser.id,
+      to: pendingCombat.defenderPosition,
+    });
+    if (!reduced.ok) {
+      debug.chess(`[Chess] resolveCombat rejected by reducer: ${reduced.reason}`);
+      return;
     }
-
-    const gameStatus = state.checkWinCondition();
 
     set({
       pendingCombat: null,
       boardState: {
-        ...get().boardState,
-        gameStatus,
+        ...state.boardState,
+        ...reduced.state,
+        pieces: reduced.state.pieces.map(piece =>
+          piece.id === result.winner.id
+            ? { ...piece, health: result.winnerNewHealth }
+            : piece
+        ),
         selectedPiece: null,
         validMoves: [],
-        attackMoves: []
-      }
+        attackMoves: [],
+      },
     });
-    
-    get().updateCheckStatus();
-    
+
+    if (result.winner.id === pendingCombat.attacker.id) {
+      get().incrementAllStamina();
+      const movedPiece = get().boardState.pieces.find(piece => piece.id === result.winner.id);
+      if (movedPiece && get().checkPawnPromotion(movedPiece)) {
+        debug.chess(`[Chess] Pawn promoted to Queen after combat at (${movedPiece.position.row}, ${movedPiece.position.col})`);
+        get().promotePawn(movedPiece.id, 'queen');
+      }
+    }
+
     if (get().boardState.gameStatus === 'playing') {
       get().nextTurn();
     }

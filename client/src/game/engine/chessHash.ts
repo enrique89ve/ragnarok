@@ -20,17 +20,18 @@
  */
 
 import { hashJsonString, isWasmReady } from './wasmInterface';
-import { canonicalChessSnapshot } from '@shared/protocol-core/chess';
-import type { ChessBoardSnapshot, ChessProtocolPiece } from '@shared/protocol-core/chess';
+import { canonicalChessCommandRoot } from '@shared/protocol-core/chess';
+import type { ChessBoardSnapshot, ChessCommandHashMine, ChessCommandHashPiece } from '@shared/protocol-core/chess';
 import { debug } from '../config/debugConfig';
 
-export function computeChessPrevStateHash<P extends ChessProtocolPiece>(
+export function computeChessPrevStateHash<P extends ChessCommandHashPiece>(
 	snapshot: ChessBoardSnapshot<P> | null,
+	mines: ReadonlyArray<ChessCommandHashMine> = [],
 ): string {
 	if (!snapshot) return '';
 	if (!isWasmReady()) return '';
 	try {
-		const canonical = canonicalChessSnapshot(snapshot);
+		const canonical = canonicalChessCommandRoot(snapshot, mines);
 		return hashJsonString(canonical);
 	} catch (err) {
 		debug.warn('[chessHash] prev chess-state hash failed unexpectedly', err);

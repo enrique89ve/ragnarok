@@ -21,6 +21,7 @@ import type {
 	TransportCloseReason,
 } from './transportTypes';
 import { createTransportFailure, getTransportFailureReason } from './transportTypes';
+import { p2pTransportError } from '../p2pTransportError';
 import type { TransportPlan } from './transportPolicy';
 import type { TransportSession } from './transportSession';
 import {
@@ -408,7 +409,7 @@ export function createTransportManager(
 		connect,
 		send: message => {
 			if (!selected || state !== 'connected' || !open) {
-				throw new Error('No committed gameplay transport');
+				throw p2pTransportError('No committed gameplay transport');
 			}
 			selected.send(message);
 		},
@@ -445,7 +446,7 @@ export function createTransportManager(
 		},
 		sendControlMessage: message => {
 			if (!selected || !hasControlChannel(selected)) {
-				throw new Error('P2P control plane is not available');
+				throw p2pTransportError('P2P control plane is not available');
 			}
 			selected.sendControlMessage(message);
 		},

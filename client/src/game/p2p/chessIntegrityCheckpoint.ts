@@ -40,8 +40,8 @@ export function captureChessIntegrityCheckpoint(input: Readonly<{
 	matchId: string;
 	isCardsAuthority: boolean;
 }>): ChessIntegrityCheckpoint | null {
-	const boardState = useUnifiedCombatStore.getState().boardState ?? null;
-	const chessHash = computeChessPrevStateHash(boardState);
+	const combat = useUnifiedCombatStore.getState();
+	const chessHash = computeChessPrevStateHash(combat.boardState, combat.allActiveMines);
 	const cardsHash = computeCardsPrevStateHash(
 		useGameStore.getState().gameState,
 		input.isCardsAuthority,
