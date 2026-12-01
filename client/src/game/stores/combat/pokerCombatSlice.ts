@@ -100,6 +100,7 @@ import {
 	emitWagerActivatedFromMinion,
 	isShowdownResolvedWagerType,
 	type StaminaChangeReason,
+	type WagerType,
 } from '../../combat/vfx/events';
 
 function findPokerResourceViolation(state: PokerCombatState): ResourceInvariantViolation | null {
@@ -121,7 +122,7 @@ function findPokerResourceViolation(state: PokerCombatState): ResourceInvariantV
 // ── v1.1: Wager Keyword Utilities ──
 
 interface WagerEffect {
-	type: string;
+	type: WagerType;
 	value?: number;
 	damage?: number;
 	chance?: number;
