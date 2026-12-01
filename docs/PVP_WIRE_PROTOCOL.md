@@ -683,6 +683,13 @@ symmetrically. Cards hashes use the canonical player frame
 (`myCanonicalSide === 'player'`), independent of the transport host hint;
 forward `gameState` dumps are off.
 
+The Cards state hash includes equipped armor in helm, chest, and greaves
+order. Each equipped slot contributes its card ID, set ID, and armor value.
+After a side uses Berserker penetration, the hash also records that side's
+turn ID and number of uses. Both peers use the canonical Poker turn ID for
+individual attacks and for every hit in a frontline attack. A new decision
+turn refreshes the limit even when the Cards round number stays the same.
+
 Cards-authority *dumps* go through `isCardsAuthorityRole` (false in the
 default symmetric mode). Do not read `peerStore.isHost` as a gameplay-authority
 proxy. The hash beacon may use the transport host for diagnostics, but a full

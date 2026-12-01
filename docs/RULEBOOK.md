@@ -135,7 +135,32 @@ Each hero has three unique abilities:
 | **Minion** | Creatures that can attack and be attacked. Have Attack and Health stats. |
 | **Spell** | One-time effects that are cast and discarded. |
 | **Weapon** | Equipment for heroes. Have Attack and Durability. |
+| **Armor** | Equipment for the helm, chest, or greaves slot. Grants hero armor when equipped. |
 | **Hero Card** | Replaces your hero with a new one (new hero power, armor). |
+
+#### Berserker Armor Set
+
+Equip Berserker Helm, Berserker Warplate, and Berserker Greaves to activate
+**Penetration 3**. Once per turn, the first direct hit from one of your
+minions against an enemy hero with armor sends up to 3 points of the hit
+straight to health. Armor can absorb the remainder. The penetrating portion
+comes out of the hit's existing damage.
+
+| Hit | Armor before the hit | Damage to health | Armor left |
+|---:|---:|---:|---:|
+| 6 | 8 | 3 | 5 |
+| 2 | 8 | 2 | 8 |
+
+In Poker Combat the limit refreshes when the active decision turn changes.
+Individual and frontline attacks share the same use, so a frontline attack
+after a penetrating individual hit resolves with ordinary armor absorption
+for the rest of that turn. Taunt still redirects or blocks attacks against
+the hero. A hit redirected to a minion or landed against a hero with zero
+armor leaves the use available. Spell damage, hero powers, weapon effects,
+First Strike, and Poker wagers follow their own rules.
+
+The damage cap (`maxDamagePerHit`) and uses per turn (`maxHitsPerTurn`) live in
+[`BERSERKER_ARMOR_PENETRATION_LIMITS`](../shared/protocol-core/gameLimits.ts).
 
 ### Card Rarity
 
@@ -423,8 +448,10 @@ apply independently of wager settlement.
 
 Hero armor is shared between the cards and poker systems. It absorbs ordinary
 attacks, hostile hero powers, weapon effects and Wager damage before HP.
-First Strike bypasses armor. Health costs, including Blood Price and the
-self-damage printed on a power, come directly from HP. An all-in card effect
+First Strike and the penetrating portion of a
+[Berserker set hit](#berserker-armor-set) bypass armor. Health costs,
+including Blood Price and the self-damage printed on a power, come directly
+from HP. An all-in card effect
 remembers the wager even if a later short call returns some of it. Surviving
 pieces return to chess with their settled HP.
 
