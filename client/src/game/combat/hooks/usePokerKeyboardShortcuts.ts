@@ -4,15 +4,18 @@ import { CombatAction, CombatPhase } from '../../types/PokerCombatTypes';
 import { useMatchStore } from '../../match';
 import { isP2PGameplayInputLocked } from '../../p2p/p2pMatchPauseView';
 import { usePeerStore } from '../../stores/peerStore';
+import { clampPokerWagerInput } from '../components/bettingPanelCopy';
 
 interface UsePokerKeyboardShortcutsParams {
 	betAmount: number;
+	mulliganPending: boolean;
 	onAction: (action: CombatAction, hp?: number) => void;
 	setCommunityCardsRevealed: (val: boolean) => void;
 }
 
 export function usePokerKeyboardShortcuts({
 	betAmount,
+	mulliganPending,
 	onAction,
 	setCommunityCardsRevealed,
 }: UsePokerKeyboardShortcutsParams) {
@@ -23,6 +26,7 @@ export function usePokerKeyboardShortcuts({
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
+			if (mulliganPending || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
 			if (e.target instanceof HTMLInputElement ||
 				e.target instanceof HTMLTextAreaElement ||
 				(e.target as HTMLElement)?.isContentEditable) return;
@@ -40,10 +44,10 @@ export function usePokerKeyboardShortcuts({
 			if (!currentState || currentState.player.isReady || currentState.phase === CombatPhase.MULLIGAN) return;
 
 			const permissions = getActionPermissions(currentState, true);
-			if (!permissions) return;
+			if (!permissions?.isMyTurnToAct) return;
 
 			const key = e.key.toLowerCase();
-			const currentBet = betAmountRef.current;
+			const currentBet = clampPokerWagerInput(betAmountRef.current, permissions.minBet, permissions.maxBetAmount);
 			const action = (a: CombatAction, hp?: number) => {
 				setCommunityCardsRevealed(true);
 				onActionRef.current(a, hp);
@@ -51,9 +55,9 @@ export function usePokerKeyboardShortcuts({
 
 			switch (key) {
 				case 'b':
-					if (permissions.canBet && !permissions.hasBetToCall) {
+					if (permissions.canBet) {
 						action(CombatAction.ATTACK, currentBet);
-					} else if (permissions.canRaise && permissions.hasBetToCall) {
+					} else if (permissions.canRaise) {
 						action(CombatAction.COUNTER_ATTACK, currentBet);
 					}
 					break;
@@ -79,5 +83,5 @@ export function usePokerKeyboardShortcuts({
 
 		window.addEventListener('keydown', handleKeyDown);
 		return () => window.removeEventListener('keydown', handleKeyDown);
-	}, [setCommunityCardsRevealed]);
+	}, [mulliganPending, setCommunityCardsRevealed]);
 }

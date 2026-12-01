@@ -312,7 +312,7 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
     addShakingTarget,
   } = useDamageAnimations();
 
-  usePokerKeyboardShortcuts({ betAmount, onAction, setCommunityCardsRevealed });
+  usePokerKeyboardShortcuts({ betAmount, mulliganPending: openingMulliganGatingPoker, onAction, setCommunityCardsRevealed });
   
   // Battlefield card data
   const playerBattlefield = useMemo(() => {
@@ -349,28 +349,36 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
 
   const opponentSecrets = gameState?.players?.opponent?.secrets || [];
   const opponentHeroClass = gameState?.players?.opponent?.heroClass || 'neutral';
+  const playerCombatHp = readViewerCombatHeroHp(combatState, 'player');
+  const opponentCombatHp = readViewerCombatHeroHp(combatState, 'opponent');
+  const playerCurrentHp = playerCombatHp?.current;
+  const opponentCurrentHp = opponentCombatHp?.current;
+  const playerArmor = combatState?.player.heroArmor ?? 0;
+  const opponentArmor = combatState?.opponent.heroArmor ?? 0;
   
   const enrichedPlayerPet = useMemo(() => {
-    if (!playerPet || !combatState) return playerPet;
+    if (!playerPet || playerCurrentHp === undefined) return playerPet;
     return {
       ...playerPet,
       stats: {
         ...playerPet.stats,
-        armor: combatState.player.heroArmor || 0
+        currentHealth: playerCurrentHp,
+        armor: playerArmor
       }
     };
-  }, [playerPet, combatState?.player?.heroArmor]);
+  }, [playerPet, playerCurrentHp, playerArmor]);
 
   const enrichedOpponentPet = useMemo(() => {
-    if (!opponentPet || !combatState) return opponentPet;
+    if (!opponentPet || opponentCurrentHp === undefined) return opponentPet;
     return {
       ...opponentPet,
       stats: {
         ...opponentPet.stats,
-        armor: combatState.opponent.heroArmor || 0
+        currentHealth: opponentCurrentHp,
+        armor: opponentArmor
       }
     };
-  }, [opponentPet, combatState?.opponent?.heroArmor]);
+  }, [opponentPet, opponentCurrentHp, opponentArmor]);
 
   const rawAttackingCard = useGameStore(s => s.attackingCard);
   const attackingCard = useMemo(() => {
@@ -412,20 +420,17 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
     if (!gameState) return;
     const player = gameState.players.player;
     const opponent = gameState.players.opponent;
-    const playerCombatHp = readViewerCombatHeroHp(combatState, 'player');
-    const opponentCombatHp = readViewerCombatHeroHp(combatState, 'opponent');
-
       const currentSnapshot: HealthSnapshot = {
-      playerHeroHealth: playerCombatHp?.current ?? player.heroHealth ?? player.health,
+      playerHeroHealth: playerCurrentHp ?? player.heroHealth ?? player.health,
       playerHeroArmor: combatState?.player.heroArmor ?? player.heroArmor ?? 0,
-      opponentHeroHealth: opponentCombatHp?.current ?? opponent.heroHealth ?? opponent.health,
+      opponentHeroHealth: opponentCurrentHp ?? opponent.heroHealth ?? opponent.health,
       opponentHeroArmor: combatState?.opponent.heroArmor ?? opponent.heroArmor ?? 0,
       playerMinions: new Map(player.battlefield.map(m => [m.instanceId, getCombatUnitHealth(m)])),
       opponentMinions: new Map(opponent.battlefield.map(m => [m.instanceId, getCombatUnitHealth(m)]))
     };
 
     prevHealthRef.current = currentSnapshot;
-  }, [gameState, combatState, prevHealthRef]);
+  }, [gameState, combatState, playerCurrentHp, opponentCurrentHp, prevHealthRef]);
 
   // Card click handlers (extracted to hook)
   const { handlePlayerCardClick, handleOpponentCardClick, handleCardPlay } = usePokerCardClickHandlers({
@@ -632,7 +637,7 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
         handIsPlayerTurn={handIsPlayerTurn}
 	        handIsPlayWindowOpen={pokerDecisionView.localCanAct}
         handIsInteractionDisabled={isHandInteractionDisabled}
-        heroHealth={readViewerCombatHeroHp(combatState, 'player')?.current ?? 0}
+        heroHealth={playerCurrentHp ?? 0}
         evolveReadyIds={evolveReadyIds}
         playerBattlefield={playerBattlefield}
         handleCardPlay={handleCardPlay}
@@ -1225,8 +1230,10 @@ export const RagnarokCombatArena: React.FC<RagnarokCombatArenaProps> = ({ onComb
   const attackingCardForShortcuts = useGameStore(state => state.attackingCard);
   const selectAttackerForClear = useGameStore(state => state.selectAttacker);
   const selectCard = useGameStore(state => state.selectCard);
-  const playerHeroHealth = readViewerCombatHeroHp(combatState, 'player')?.current ?? 0;
-  const opponentHeroHealth = readViewerCombatHeroHp(combatState, 'opponent')?.current ?? 0;
+  const playerCombatHp = readViewerCombatHeroHp(combatState, 'player');
+  const opponentCombatHp = readViewerCombatHeroHp(combatState, 'opponent');
+  const playerHeroHealth = playerCombatHp?.current ?? 0;
+  const opponentHeroHealth = opponentCombatHp?.current ?? 0;
   const [battleIntelOpen, setBattleIntelOpen] = useState(false);
 
   const wagerIntel = useMemo(() => {
@@ -1644,8 +1651,8 @@ export const RagnarokCombatArena: React.FC<RagnarokCombatArenaProps> = ({ onComb
             opponentMaxMana={opponentMaxMana}
             playerPet={combatState.player.pet}
             opponentPet={combatState.opponent.pet}
-            playerHpCommitted={combatState.player.hpCommitted}
-            opponentHpCommitted={combatState.opponent.hpCommitted}
+            playerHpCommitted={playerCombatHp?.committed ?? 0}
+            opponentHpCommitted={opponentCombatHp?.committed ?? 0}
             playerLevel={combatState.player.pet?.stats?.level ?? 1}
             opponentLevel={combatState.opponent.pet?.stats?.level ?? 1}
             playerSecrets={[]}

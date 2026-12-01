@@ -7,6 +7,7 @@ import {
 	bettingCommitKind,
 	bettingDisabledReason,
 	bettingMatchKind,
+	clampPokerWagerInput,
 	pokerQuickBetHp,
 } from './bettingPanelCopy';
 
@@ -84,7 +85,7 @@ function getFrontlineDisabledReason(input: {
 const QUICK_BETS: ReadonlyArray<{ readonly label: string; readonly pct: number }> = [
 	{ label: '25%', pct: 0.25 },
 	{ label: '50%', pct: 0.5 },
-	{ label: 'ALL', pct: 1.0 },
+	{ label: 'Max', pct: 1 },
 ] as const;
 
 export interface BettingPanelProps {
@@ -112,6 +113,8 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 
 	const {
 		hasBetToCall,
+		hasOpeningBet,
+		isMaxWagerAllIn,
 		toCall,
 		callAmount,
 		availableHP,
@@ -128,8 +131,8 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 	const isDisabled = Boolean(pauseReason) || !isMyTurnToAct;
 	const sliderMax = Math.max(0, maxBetAmount);
 	const sliderMin = Math.min(sliderMax, Math.max(1, minBet));
-	const clampedBet = sliderMax > 0 ? Math.min(Math.max(sliderMin, betAmount), sliderMax) : 0;
-	const commitKind = bettingCommitKind(hasBetToCall || canRaise);
+	const clampedBet = clampPokerWagerInput(betAmount, minBet, sliderMax);
+	const commitKind = bettingCommitKind(hasOpeningBet);
 	const matchKind = bettingMatchKind(hasBetToCall);
 	const commitAction = commitKind === 'raise' ? CombatAction.COUNTER_ATTACK : CombatAction.ATTACK;
 	const matchAction = hasBetToCall ? CombatAction.ENGAGE : CombatAction.DEFEND;
@@ -163,14 +166,6 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 		toCall,
 		minBet,
 	});
-	const allInReason = pauseReason ?? bettingDisabledReason({
-		isMyTurn: isMyTurnToAct,
-		kind: 'all_in',
-		allowed: commitAllowed && sliderMax > 0,
-		availableHP,
-		toCall,
-		minBet,
-	});
 	const frontlineReason = pauseReason ?? getFrontlineDisabledReason({
 		isMyTurnToAct,
 		isAvailable: showFrontlineButton,
@@ -189,7 +184,7 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 				<div className="poker-quick-bets">
 					{QUICK_BETS.map(({ label, pct }) => {
 						const target = pokerQuickBetHp({ pct, maxBetAmount: sliderMax, minBet });
-						const isAllIn = label === 'ALL';
+						const isAllIn = pct === 1 && isMaxWagerAllIn;
 						return (
 							<button
 								key={label}
@@ -197,7 +192,7 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 								className={`quick-bet-btn ${isAllIn ? 'all-in' : ''}`}
 								onClick={() => onBetAmountChange(target)}
 								disabled={isHpBettingDisabled || target <= 0}
-							title={isAllIn ? (allInReason ?? `Select ${toCall + target} HP`) : `Select ${toCall + target} HP`}
+							title={commitReason ?? `Select ${toCall + target} HP`}
 							>
 								{isAllIn ? 'All in' : label}
 							</button>

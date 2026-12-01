@@ -8,6 +8,8 @@ import { BettingPanel } from './BettingPanel';
 const BASE_PERMISSIONS: ActionPermissions = {
 	isPreForesight: false,
 	hasBetToCall: false,
+	hasOpeningBet: false,
+	isMaxWagerAllIn: true,
 	toCall: 0,
 	callAmount: 0,
 	availableHP: 30,
@@ -59,6 +61,7 @@ describe('BettingPanel action comprehension contract', () => {
 	it('switches accessible action names from Bet to Raise and Check to Call', () => {
 		const markup = renderPanel({
 			hasBetToCall: true,
+			hasOpeningBet: true,
 			toCall: 7,
 			callAmount: 7,
 			canCheck: false,
@@ -77,7 +80,7 @@ describe('BettingPanel action comprehension contract', () => {
 	});
 
 	it('shows Check and Raise together for the matched big blind', () => {
-		const markup = renderPanel({ canBet: false, canRaise: true });
+		const markup = renderPanel({ hasOpeningBet: true, canBet: false, canRaise: true });
 
 		expect(buttonMarkup(markup, 'check')).not.toContain('disabled=""');
 		expect(buttonMarkup(markup, 'raise')).not.toContain('disabled=""');
@@ -87,7 +90,7 @@ describe('BettingPanel action comprehension contract', () => {
 
 	it('shows only the HP that can be called and accepts a short all-in bet', () => {
 		const shortCall = renderPanel({
-			hasBetToCall: true, toCall: 24, callAmount: 4, availableHP: 0,
+			hasBetToCall: true, hasOpeningBet: true, toCall: 24, callAmount: 4, availableHP: 0,
 			canBet: false, canCheck: false, canCall: true, maxBetAmount: 0,
 		});
 		const shortBet = renderPanel({ availableHP: 4, maxBetAmount: 4 });
@@ -96,6 +99,13 @@ describe('BettingPanel action comprehension contract', () => {
 		expect(buttonMarkup(shortCall, 'call')).not.toContain('disabled=""');
 		expect(buttonMarkup(shortBet, 'bet')).toContain('aria-label="Attack (Bet) 4 HP"');
 		expect(shortBet).toContain('min="4" max="4"');
+	});
+
+	it('labels a stamina-limited maximum without calling it an all-in', () => {
+		const markup = renderPanel({ isMaxWagerAllIn: false });
+
+		expect(markup).toContain('>Max</button>');
+		expect(markup).not.toContain('>All in</button>');
 	});
 
 	it('keeps terminal actions grouped before the tactical Frontline action', () => {

@@ -588,6 +588,8 @@
   position: absolute;
   top: 0;
   left: 0;
+  color: var(--frost-400);
+  fill: var(--ink-900);
 }
 
 .armor-value {
@@ -601,6 +603,12 @@
     0 0 4px rgba(0,0,0,0.4);
   line-height: 1;
   margin-top: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-armor-badge {
+    animation: none;
+  }
 }
 
 @keyframes armor-appear {

@@ -92,7 +92,8 @@ Every visual element in the arena belongs to exactly **one** logical layer. Back
 | `ShowdownCelebration` (portal) | `#arena-layer-modal` | Blocks input during resolution |
 | `GameOverScreen` (portal) | `#arena-layer-modal` | Terminal modal. Mounts only when `gamePhase === 'game_over'`. |
 | `CombatFeedbackStack` | `feedbackStack` HUD zone above community cards | Spell/status chips. Waits while PhaseBanner or ActionAnnouncement occupies cinema. Game log always records the same event. |
-| `BettingPanel` | `[data-zone="betting-panel"]` in HUD z-range | Persistent control surface. Actions show **Bet/Raise/Call/Check/Fold/All in** plus HP, not icon-only. Disabled buttons keep the same label and explain why in `title`. |
+| `BettingPanel` | `[data-zone="betting-panel"]` in HUD z-range | Actions show **Bet**, **Raise**, **Call**, **Check** and **Fold** with applicable HP. The maximum preset reads **All in** when it commits the full HP stack and **Max** when Stamina limits it. Disabled buttons explain why in `title`. |
+| `BattlefieldHero` | Player and opponent portrait slots | A gold outline marks the hero with the active decision. The meter shows hero HP, while the stakes display shows reserved HP. |
 | `GameHUD` | `[data-vfx-target="risk-display"]` on stakes chip | Only turn/phase/stakes rail |
 | Particle bursts (Pixi) | `#arena-layer-vfx` | Canvas-bounded particles. `PixiParticleCanvas` mounts only while animations are on, reduced motion is off, and the phase is not `game_over`. |
 

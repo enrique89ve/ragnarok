@@ -29,13 +29,15 @@ export function pokerQuickBetHp(input: {
 	readonly minBet: number;
 }): number {
 	if (input.maxBetAmount <= 0) return 0;
-	const floor = Math.max(1, input.minBet);
-	const raw = Math.floor(input.maxBetAmount * input.pct);
-	return Math.min(input.maxBetAmount, Math.max(floor, raw));
+	return clampPokerWagerInput(Math.floor(input.maxBetAmount * input.pct), input.minBet, input.maxBetAmount);
 }
 
-export function bettingCommitKind(hasBetToCall: boolean): BettingCommitKind {
-	return hasBetToCall ? 'raise' : 'bet';
+export function clampPokerWagerInput(value: number, minBet: number, maxBetAmount: number): number {
+	return Math.min(maxBetAmount, Math.max(1, minBet, value));
+}
+
+export function bettingCommitKind(hasOpeningBet: boolean): BettingCommitKind {
+	return hasOpeningBet ? 'raise' : 'bet';
 }
 
 export function bettingMatchKind(hasBetToCall: boolean): BettingMatchKind {

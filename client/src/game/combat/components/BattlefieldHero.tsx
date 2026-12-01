@@ -149,10 +149,9 @@ export const BattlefieldHero: React.FC<BattlefieldHeroProps> = React.memo(({
   const currentHP = pet.stats.currentHealth;
   const displayHP = useVisualHeroHp(side, currentHP);
   const maxHP = pet.stats.maxHealth;
-  const effectiveHP = Math.max(0, displayHP - hpCommitted);
   const armor = pet.stats.armor || 0;
   const healthPercent = maxHP > 0
-    ? Math.max(0, Math.min(100, (effectiveHP / maxHP) * 100))
+    ? Math.max(0, Math.min(100, (displayHP / maxHP) * 100))
     : 0;
   const currentSta = pet.stats.currentStamina;
   const maxSta = pet.stats.maxStamina;
@@ -302,10 +301,16 @@ export const BattlefieldHero: React.FC<BattlefieldHeroProps> = React.memo(({
 
           <div className="hero-status-console">
             <div className={`fighting-hp-bar-container${isOpponent ? ' opponent' : ''}`}>
-              <div className="fighting-hp-bar" role="meter" aria-label={`${pet.name} health`} aria-valuemin={0} aria-valuemax={maxHP} aria-valuenow={effectiveHP}>
+              {armor > 0 && (
+                <span className="hero-armor-badge" role="img" title={`${armor} Armor`} aria-label={`${pet.name}: ${armor} armor`}>
+                  <GameIcon name="shield" className="armor-shield-icon" aria-hidden="true" />
+                  <span className="armor-value" aria-hidden="true">{armor}</span>
+                </span>
+              )}
+              <div className="fighting-hp-bar" role="meter" aria-label={`${pet.name} health`} aria-valuemin={0} aria-valuemax={maxHP} aria-valuenow={displayHP}>
                 <div className="fighting-hp-damage" style={{ transform: `scaleX(${healthPercent / 100})` }} />
                 <div className="fighting-hp-fill" style={{ transform: `scaleX(${healthPercent / 100})` }} />
-                <span className="fighting-hp-text">{Math.round(effectiveHP)}/{Math.round(maxHP)}</span>
+                <span className="fighting-hp-text">{Math.round(displayHP)}/{Math.round(maxHP)}</span>
               </div>
             </div>
 
@@ -321,7 +326,7 @@ export const BattlefieldHero: React.FC<BattlefieldHeroProps> = React.memo(({
 		heroElement={heroElement}
 		portraitSrc={resolvedPortrait}
 		level={level}
-		currentHP={effectiveHP}
+		currentHP={displayHP}
 		maxHP={maxHP}
 		currentStamina={currentSta}
 		maxStamina={maxSta}

@@ -256,7 +256,7 @@ function actorLine(
 	turn: number,
 	phaseLabel?: string,
 ): GameLogDraft {
-	const verb = pokerActionVerb(action);
+	const verb = action ? pokerActionVerb(action) : 'commit';
 	const who = actor === 'player' ? 'You' : 'Opponent';
 	const parts: string[] = [`${who} ${verb}`];
 	if (hpDelta > 0) parts[0] = `${who} ${verb} ${hpDelta} HP`;
@@ -264,17 +264,14 @@ function actorLine(
 		const sign = staDelta > 0 ? '+' : '';
 		parts.push(`(${sign}${staDelta} STA)`);
 	}
-	const type: GameLogEntry['type'] = hpDelta > 0 || action
-		? 'poker_bet'
-		: 'stamina';
 	return {
 		turn,
 		actor,
-		type,
+		type: 'poker_bet',
 		message: parts.join(' '),
 		details: {
 			phaseLabel,
-			amount: hpDelta > 0 ? hpDelta : Math.abs(staDelta),
+			amount: hpDelta > 0 ? hpDelta : undefined,
 		},
 	};
 }
@@ -290,8 +287,8 @@ export function logsFromPokerResourceDiff(
 	const opponentHp = next.opponentHpCommitted - previous.opponentHpCommitted;
 	const playerSta = next.playerStamina - previous.playerStamina;
 	const opponentSta = next.opponentStamina - previous.opponentStamina;
-	const playerActed = playerHp !== 0 || (playerSta !== 0 && next.playerAction !== previous.playerAction);
-	const opponentActed = opponentHp !== 0 || (opponentSta !== 0 && next.opponentAction !== previous.opponentAction);
+	const playerActed = playerHp > 0 || (next.playerAction !== null && next.playerAction !== previous.playerAction);
+	const opponentActed = opponentHp > 0 || (next.opponentAction !== null && next.opponentAction !== previous.opponentAction);
 
 	if (playerActed) {
 		logs.push(actorLine('player', next.playerAction, playerHp, playerSta, turn, phaseLabel));
