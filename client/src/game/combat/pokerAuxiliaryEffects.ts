@@ -46,7 +46,7 @@ export function applyPokerAuxiliaryEffects(
 				return;
 			case 'heal_single':
 			case 'heal':
-				if (target === actor) combat.healPlayerHero(effectValue);
+				if (target === 'player') combat.healPlayerHero(effectValue);
 				else combat.healOpponentHero(effectValue);
 				return;
 			case 'damage_and_heal':
@@ -74,12 +74,6 @@ export function applyPokerAuxiliaryEffects(
 			combat.applyDirectDamage(otherActor(actor), effectValue, `${hero.name}'s ${power.name}`);
 			if (actor === 'player') combat.healPlayerHero(secondaryValue || effectValue);
 			else combat.healOpponentHero(secondaryValue || effectValue);
-			return;
-		case 'self_damage_and_summon':
-			combat.applyDirectDamage(actor, power.value ?? 0, `${hero.name}'s ${power.name}`);
-			return;
-		case 'draw_and_damage':
-			combat.applyDirectDamage(actor, power.selfDamage ?? power.value ?? 0, `${hero.name}'s ${power.name}`);
 			return;
 		case 'buff_hero':
 			if (actor === 'player') combat.setPlayerHeroBuffs({ attack: effectValue, armor: power.armorValue ?? 0 });

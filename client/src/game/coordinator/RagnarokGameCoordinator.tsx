@@ -863,8 +863,8 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
         return;
       }
 
-      const playerPreBlindHP = freshPokerState?.player.preBlindHealth ?? freshPokerState?.player.pet.stats.currentHealth ?? 0;
-      const opponentPreBlindHP = freshPokerState?.opponent.preBlindHealth ?? freshPokerState?.opponent.pet.stats.currentHealth ?? 0;
+      const playerFinalHP = storeState.lastResolvedPokerHand?.resolution.playerFinalHealth ?? freshPokerState?.player.pet.stats.currentHealth ?? 0;
+      const opponentFinalHP = storeState.lastResolvedPokerHand?.resolution.opponentFinalHealth ?? freshPokerState?.opponent.pet.stats.currentHealth ?? 0;
       const playerStamina = freshPokerState?.player.pet.stats.currentStamina ?? 0;
       const opponentStamina = freshPokerState?.opponent.pet.stats.currentStamina ?? 0;
 
@@ -874,19 +874,19 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
       debug.combat(`Winner: ${winner}, pokerSlotsSwapped: ${pokerSlotsSwapped}`);
       debug.combat(`Poker player = chess ${pokerSlotsSwapped ? 'defender' : 'attacker'} (${pokerPlayerPiece.owner})`);
       debug.combat(`Poker opponent = chess ${pokerSlotsSwapped ? 'attacker' : 'defender'} (${pokerOpponentPiece.owner})`);
-      debug.combat(`PreBlindHP - player: ${playerPreBlindHP}, opponent: ${opponentPreBlindHP}`);
+      debug.combat(`Final HP - player: ${playerFinalHP}, opponent: ${opponentFinalHP}`);
       debug.combat(`Stamina - player: ${playerStamina}, opponent: ${opponentStamina}`);
 
       if (winner === 'draw') {
-        updatePieceHealth(pokerPlayerPiece.id, Math.max(1, playerPreBlindHP));
-        updatePieceHealth(pokerOpponentPiece.id, Math.max(1, opponentPreBlindHP));
+        updatePieceHealth(pokerPlayerPiece.id, Math.max(1, playerFinalHP));
+        updatePieceHealth(pokerOpponentPiece.id, Math.max(1, opponentFinalHP));
         updatePieceStamina(pokerPlayerPiece.id, playerStamina);
         updatePieceStamina(pokerOpponentPiece.id, opponentStamina);
 
         incrementAllStamina();
         nextTurn();
 
-        debug.chess(`Draw resolved - both pieces survive. Player HP: ${playerPreBlindHP}, Opponent HP: ${opponentPreBlindHP}`);
+        debug.chess(`Draw resolved - both pieces survive. Player HP: ${playerFinalHP}, Opponent HP: ${opponentFinalHP}`);
       } else {
         let winnerPiece: typeof freshCombat.attacker;
         let loserPiece: typeof freshCombat.attacker;
@@ -896,15 +896,15 @@ const RagnarokGameCoordinator: React.FC<RagnarokGameCoordinatorProps> = ({ initi
         if (winner === 'player') {
           winnerPiece = pokerPlayerPiece;
           loserPiece = pokerOpponentPiece;
-          winnerNewHealth = playerPreBlindHP;
+          winnerNewHealth = playerFinalHP;
           winnerNewStamina = playerStamina;
-          debug.chess(`Poker player (${winnerPiece.owner} ${winnerPiece.type}) wins - HP stays at ${playerPreBlindHP}`);
+          debug.chess(`Poker player (${winnerPiece.owner} ${winnerPiece.type}) wins - final HP ${playerFinalHP}`);
         } else {
           winnerPiece = pokerOpponentPiece;
           loserPiece = pokerPlayerPiece;
-          winnerNewHealth = opponentPreBlindHP;
+          winnerNewHealth = opponentFinalHP;
           winnerNewStamina = opponentStamina;
-          debug.chess(`Poker opponent (${winnerPiece.owner} ${winnerPiece.type}) wins - HP stays at ${opponentPreBlindHP}`);
+          debug.chess(`Poker opponent (${winnerPiece.owner} ${winnerPiece.type}) wins - final HP ${opponentFinalHP}`);
         }
 
         resolveCombat({

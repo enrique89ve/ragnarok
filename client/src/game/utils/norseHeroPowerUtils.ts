@@ -1033,7 +1033,7 @@ function executeSelfDamageAndSummon(
   power: NorseHeroPower
 ): GameState {
   const player = state.players[playerType];
-  const selfDamageAmount = power.selfDamage || 0;
+  const selfDamageAmount = power.selfDamage ?? power.value ?? 0;
 
   if (selfDamageAmount > 0) {
     player.heroHealth = Math.max(0, (player.heroHealth ?? player.health ?? 100) - selfDamageAmount);

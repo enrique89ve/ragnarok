@@ -6,8 +6,7 @@ import { applyPokerHpDelta, pokerHpChannelId } from './pokerCombatHp';
 import { isPokerHeroHpProjectionLocked } from './hpProjectionLock';
 
 /**
- * When a cards command changes heroHealth during poker, apply the same
- * integer delta to that viewer's HP channel. The channel remains authority.
+ * Apply health and armor changes from an accepted Cards command to Poker.
  */
 export function absorbCardsHeroHpDelta(before: GameState, after: GameState): void {
 	if (isPokerHeroHpProjectionLocked()) return;
@@ -16,9 +15,16 @@ export function absorbCardsHeroHpDelta(before: GameState, after: GameState): voi
 
 	let next = combatStore.pokerCombatState;
 	let changed = false;
+	let heroDefeated = false;
 	for (const slot of ['player', 'opponent'] as const) {
 		const delta = readCardsHeroHp(after.players[slot]).current
 			- readCardsHeroHp(before.players[slot]).current;
+		const armorBefore = before.players[slot].heroArmor ?? 0;
+		const armorAfter = after.players[slot].heroArmor ?? 0;
+		if (armorBefore !== armorAfter) {
+			next = { ...next, [slot]: { ...next[slot], heroArmor: armorAfter } };
+			changed = true;
+		}
 		if (delta === 0) continue;
 		const write = applyPokerHpDelta(next, pokerHpChannelId(next, slot), delta);
 		if (!write) continue;
@@ -26,9 +32,11 @@ export function absorbCardsHeroHpDelta(before: GameState, after: GameState): voi
 			notifyHeroHpCredit(write.state, write, 'cards-hero-hp-sync');
 		}
 		next = write.state;
+		heroDefeated ||= write.heroHealth.before.current > 0 && write.heroHealth.after.current === 0;
 		changed = true;
 	}
 	if (changed) {
 		useUnifiedCombatStore.setState({ pokerCombatState: next });
+		if (heroDefeated) useUnifiedCombatStore.getState().maybeCloseBettingRound();
 	}
 }

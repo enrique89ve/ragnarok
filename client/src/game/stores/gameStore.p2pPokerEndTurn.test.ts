@@ -14,7 +14,7 @@ vi.hoisted(() => {
 
 import { applyEndTurnPokerFold, useGameStore } from './gameStore';
 import { useUnifiedCombatStore } from './unifiedCombatStore';
-import { CombatPhase } from '../types/PokerCombatTypes';
+import { CombatAction, CombatPhase } from '../types/PokerCombatTypes';
 import type { PetData } from '../types/PokerCombatTypes';
 import { initializeGame } from '../utils/gameUtils';
 import { createHash } from 'node:crypto';
@@ -117,13 +117,11 @@ describe('P2P End Turn Poker bridge', () => {
 		expect(before?.phase).toBe(CombatPhase.PRE_FLOP);
 		expect(before?.opponent.playerId).toBe('remote-piece');
 
-		useUnifiedCombatStore.setState({
-			pokerCombatState: {
-				...before!,
-				activePlayerId: 'remote-piece',
-				currentBet: 10,
-				blindsPosted: true,
-			},
+		useUnifiedCombatStore.getState().performPokerAction('local-piece', CombatAction.COUNTER_ATTACK, 10);
+		expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+			activePlayerId: 'remote-piece',
+			currentBet: 20,
+			opponent: { hpCommitted: 10 },
 		});
 
 		expect(applyEndTurnPokerFold('opponent')).toEqual({ status: 'applied' });
@@ -132,6 +130,14 @@ describe('P2P End Turn Poker bridge', () => {
 			foldWinner: 'player',
 			activePlayerId: null,
 		});
+	});
+
+	it('keeps the remote big blind decision open after the small blind calls', () => {
+		useUnifiedCombatStore.getState().performPokerAction('local-piece', CombatAction.ENGAGE);
+		const before = useUnifiedCombatStore.getState().pokerCombatState;
+		expect(before?.activePlayerId).toBe('remote-piece');
+		expect(applyEndTurnPokerFold('opponent')).toEqual({ status: 'not_required' });
+		expect(useUnifiedCombatStore.getState().pokerCombatState).toBe(before);
 	});
 
 	it('does not pre-fold Poker when the canonical cards End Turn is rejected', () => {

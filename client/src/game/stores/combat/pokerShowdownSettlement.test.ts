@@ -1,4 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+	const storage = new Map<string, string>();
+	(globalThis as { localStorage?: unknown }).localStorage = {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
+	};
+});
+
 import {
 	CombatAction,
 	CombatPhase,
@@ -7,6 +17,9 @@ import {
 	type PokerCard,
 } from '../../types/PokerCombatTypes';
 import { useUnifiedCombatStore } from '../unifiedCombatStore';
+import { useGameStore } from '../gameStore';
+import { subscribePokerHeroHpProjection } from '../../combat/subscribePokerHeroHpProjection';
+import { createCardInstance } from '../../utils/cards/cardUtils';
 
 function createPet(id: string, currentHealth = 100): PetData {
 	return {
@@ -32,21 +45,23 @@ function createPet(id: string, currentHealth = 100): PetData {
 	};
 }
 
-function arrangeRiverShowdown(): void {
+const deck = createPokerDeck();
+
+function card(suit: PokerCard['suit'], value: PokerCard['value']): PokerCard {
+	const result = deck.find(candidate => candidate.suit === suit && candidate.value === value);
+	if (!result) throw new Error(`Card ${value} of ${suit} not in deck`);
+	return result;
+}
+
+function arrangeRiver(playerHealth = 80): void {
 	useUnifiedCombatStore.getState().initializePokerCombat(
-		'player-piece', 'Player', createPet('player-pet', 80),
+		'player-piece', 'Player', createPet('player-pet', playerHealth),
 		'opponent-piece', 'Opponent', createPet('opponent-pet'),
 		true, undefined, undefined, undefined,
 		{ combatId: '24-hp-showdown', deckSeed: 'showdown-test', playerRole: 'attacker' },
 	);
 	const combat = useUnifiedCombatStore.getState().pokerCombatState;
 	if (!combat) throw new Error('Expected an initialized combat');
-	const deck = createPokerDeck();
-	const card = (suit: PokerCard['suit'], value: PokerCard['value']): PokerCard => {
-		const result = deck.find(candidate => candidate.suit === suit && candidate.value === value);
-		if (!result) throw new Error(`Card ${value} of ${suit} not in deck`);
-		return result;
-	};
 	useUnifiedCombatStore.setState({
 		pokerCombatState: {
 			...combat,
@@ -58,12 +73,14 @@ function arrangeRiverShowdown(): void {
 			player: {
 				...combat.player,
 				hpCommitted: 0,
-				pet: createPet('player-pet', 80),
+				antePaid: 0,
+				pet: createPet('player-pet', playerHealth),
 				holeCards: [card('spades', 'A'), card('hearts', 'A')],
 			},
 			opponent: {
 				...combat.opponent,
 				hpCommitted: 0,
+				antePaid: 0,
 				pet: createPet('opponent-pet', 100),
 				holeCards: [card('spades', '2'), card('hearts', '3')],
 			},
@@ -74,9 +91,13 @@ function arrangeRiverShowdown(): void {
 			},
 		},
 	});
+}
+
+function arrangeRiverShowdown(): void {
+	arrangeRiver();
 	const state = useUnifiedCombatStore.getState();
-	state.performPokerAction(combat.player.playerId, CombatAction.ATTACK, 24);
-	state.performPokerAction(combat.opponent.playerId, CombatAction.ENGAGE);
+	state.performPokerAction('player-piece', CombatAction.ATTACK, 24);
+	state.performPokerAction('opponent-piece', CombatAction.ENGAGE);
 	expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
 		pot: 48,
 		player: { hpCommitted: 24, pet: { stats: { currentHealth: 56 } } },
@@ -86,13 +107,159 @@ function arrangeRiverShowdown(): void {
 }
 
 describe('poker showdown settlement', () => {
+	const originalCards = useGameStore.getState().gameState;
+
 	beforeEach(() => {
 		useUnifiedCombatStore.getState().reset();
+		useGameStore.setState({
+			gameState: {
+				...originalCards,
+				gamePhase: 'playing',
+				mulligan: undefined,
+				mulliganCompleted: true,
+			},
+		});
 	});
 
 	afterEach(() => {
 		useUnifiedCombatStore.getState().reset();
+		useGameStore.setState({ gameState: originalCards });
 		vi.unstubAllGlobals();
+	});
+
+	it.each([0, 5, 10])('shares %i armor with Frontline and retains HP damage after the all-in refund', armor => {
+		arrangeRiver(24);
+		const cards = useGameStore.getState().gameState;
+		const minion = createCardInstance({
+			id: 1, name: 'Frontline Monster', type: 'minion', manaCost: 1,
+			attack: 7, health: 3, rarity: 'common', class: 'neutral', description: '',
+		}, 'frontline-monster');
+		useGameStore.setState({ gameState: {
+			...cards,
+			players: {
+				player: { ...cards.players.player, heroArmor: 0, battlefield: [] },
+				opponent: { ...cards.players.opponent, battlefield: [{ ...minion, isSummoningSick: false, canAttack: true }] },
+			},
+		} });
+		const unsubscribe = subscribePokerHeroHpProjection();
+		try {
+			const poker = useUnifiedCombatStore.getState();
+			poker.addPlayerArmor(armor);
+			const damage = Math.max(0, 7 - armor);
+			const remainingArmor = Math.max(0, armor - 7);
+			poker.performPokerAction('player-piece', CombatAction.ATTACK, 24);
+			expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+				activePlayerId: 'opponent-piece',
+				player: { hpCommitted: 24, pet: { stats: { currentHealth: 0 } } },
+			});
+			expect(useGameStore.getState().gameState.players.player.heroHealth).toBe(24);
+			const frontline = useGameStore.getState().applyOpponentCommand({
+				type: 'frontline_attack', mode: 'hero', actionId: 'monster-before-call',
+			});
+			expect(frontline.status).toBe('applied');
+			expect(useGameStore.getState().gameState.players.player).toMatchObject({
+				heroHealth: 24 - damage, heroArmor: remainingArmor,
+			});
+			expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+				activePlayerId: 'opponent-piece',
+				player: { hpCommitted: 24, heroArmor: remainingArmor, pet: { stats: { currentHealth: 0 } } },
+			});
+			poker.performPokerAction('opponent-piece', CombatAction.ENGAGE);
+			poker.maybeCloseBettingRound();
+			expect(poker.resolvePokerCombat()).toMatchObject({
+				winner: 'player', playerDamage: 0, opponentDamage: 24,
+				playerFinalHealth: 24 - damage, opponentFinalHealth: 76,
+			});
+			expect(useGameStore.getState().gameState.players.player.heroHealth).toBe(24 - damage);
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it('absorbs ordinary power damage and preserves armor for explicit bypass', () => {
+		arrangeRiver(24);
+		const poker = useUnifiedCombatStore.getState();
+		poker.addPlayerArmor(5);
+		poker.applyDirectDamage('player', 3, 'Power');
+		poker.applyDirectDamage('player', 4, 'Explicit bypass', 'bypass');
+		expect(useUnifiedCombatStore.getState().pokerCombatState?.player).toMatchObject({
+			heroArmor: 2, pet: { stats: { currentHealth: 20 } },
+		});
+		poker.applyDirectDamage('player', 5, 'Weapon');
+		expect(useUnifiedCombatStore.getState().pokerCombatState?.player).toMatchObject({
+			heroArmor: 0, pet: { stats: { currentHealth: 17 } },
+		});
+	});
+
+	it('uses armor against Burning Stakes when entering the next street', () => {
+		arrangeRiver();
+		const poker = useUnifiedCombatStore.getState();
+		const combat = poker.pokerCombatState;
+		if (!combat) throw new Error('Expected an active hand');
+		useUnifiedCombatStore.setState({ pokerCombatState: { ...combat, phase: CombatPhase.FAITH } });
+		poker.addOpponentArmor(1);
+		vi.stubGlobal('__ragnarokGameStore', { getState: () => ({ gameState: { players: {
+			player: { battlefield: [{ instanceId: 'burning-stakes', card: {
+				wagerEffect: { type: 'betting_round_damage', value: 1 },
+			} }] },
+			opponent: { battlefield: [] },
+		} } }) });
+		poker.performPokerAction('player-piece', CombatAction.DEFEND);
+		poker.performPokerAction('opponent-piece', CombatAction.DEFEND);
+		poker.maybeCloseBettingRound();
+		expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+			phase: CombatPhase.FORESIGHT,
+			opponent: { heroArmor: 0, pet: { stats: { currentHealth: 100 } } },
+		});
+	});
+
+	it.each(['hero-hel', 'hero-hades'])('charges the printed self-damage once for %s', heroId => {
+		arrangeRiver(24);
+		const poker = useUnifiedCombatStore.getState();
+		poker.addPlayerArmor(5);
+		const cards = useGameStore.getState().gameState;
+		const player = cards.players.player;
+		useGameStore.setState({ gameState: {
+			...cards,
+			players: {
+				...cards.players,
+				player: { ...player, mana: { ...player.mana, current: 2, max: 2 } },
+			},
+		} });
+		const unsubscribe = subscribePokerHeroHpProjection();
+		try {
+			const result = useGameStore.getState().performNorseHeroPower(heroId, undefined, undefined, 'self-damage-once');
+			expect(result.status).toBe('applied');
+			expect(useUnifiedCombatStore.getState().pokerCombatState?.player).toMatchObject({
+				heroArmor: 5, pet: { stats: { currentHealth: 22 } },
+			});
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it('applies Blood Gambler after a short call refunds part of a shove', () => {
+		arrangeRiver(24);
+		const poker = useUnifiedCombatStore.getState();
+		const combat = poker.pokerCombatState;
+		if (!combat) throw new Error('Expected an active hand');
+		useUnifiedCombatStore.setState({ pokerCombatState: {
+			...combat,
+			opponent: { ...combat.opponent, pet: createPet('opponent-pet', 12) },
+		} });
+		vi.stubGlobal('__ragnarokGameStore', { getState: () => ({ gameState: { players: {
+			player: { battlefield: [{ instanceId: 'gambler', card: {
+				wagerEffect: { type: 'all_in_bonus_with_cost', bonusDamage: 10, selfDamage: 5 },
+			} }] },
+			opponent: { battlefield: [] },
+		} } }) });
+		poker.performPokerAction('player-piece', CombatAction.ATTACK, 24);
+		poker.performPokerAction('opponent-piece', CombatAction.ENGAGE);
+		poker.maybeCloseBettingRound();
+		expect(useUnifiedCombatStore.getState().pokerCombatState?.player).toMatchObject({
+			hpCommitted: 12, wentAllIn: true, pet: { stats: { currentHealth: 12 } },
+		});
+		expect(poker.resolvePokerCombat()).toMatchObject({ playerFinalHealth: 19, opponentDamage: 12 });
 	});
 
 	it('refunds the winner and charges the losing hero only the matched 24 HP', () => {
@@ -111,6 +278,27 @@ describe('poker showdown settlement', () => {
 			pot: 0,
 			player: { hpCommitted: 0, pet: { stats: { currentHealth: 80 } } },
 			opponent: { hpCommitted: 0, pet: { stats: { currentHealth: 76 } } },
+		});
+	});
+
+	it('releases both wagers when both players play the board and tie', () => {
+		arrangeRiverShowdown();
+		const poker = useUnifiedCombatStore.getState();
+		const combat = poker.pokerCombatState;
+		if (!combat) throw new Error('Expected a showdown');
+		useUnifiedCombatStore.setState({
+			pokerCombatState: {
+				...combat,
+				communityCards: {
+					faith: [card('diamonds', '5'), card('clubs', '6'), card('hearts', '7')],
+					foresight: card('diamonds', '8'),
+					destiny: card('clubs', '9'),
+				},
+			},
+		});
+		expect(poker.resolvePokerCombat()).toMatchObject({
+			winner: 'draw', playerDamage: 0, opponentDamage: 0,
+			playerFinalHealth: 80, opponentFinalHealth: 100,
 		});
 	});
 

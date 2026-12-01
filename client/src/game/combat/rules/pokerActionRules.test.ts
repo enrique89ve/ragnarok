@@ -8,6 +8,7 @@ import {
 } from '../../types/PokerCombatTypes';
 import { useUnifiedCombatStore } from '../../stores/unifiedCombatStore';
 import { getShowdownCoinFlipRoll } from '../../stores/combat/pokerCombatSlice';
+import { computePokerCombatStateHash } from '../../p2p/pokerStateHash';
 import { derivePokerTimeoutIntent, getPokerActionPermissions, validatePokerActionIntent } from './pokerActionRules';
 
 function createPet(id: string, currentHealth = 100, currentStamina = 10): PetData {
@@ -535,15 +536,32 @@ describe('poker combat store exploit shields', () => {
     expect(useUnifiedCombatStore.getState().pokerCombatState?.turnDeadlineAtMs).toBe(26_000);
   });
 
-  it('derives the same pre-flop turn identity from mirrored P2P combat slots', () => {
+  it('binds short all-in calls and reserved HP damage to the same state in mirrored P2P slots', () => {
+    function playAllIn(attackerSlot: 'player' | 'opponent') {
+      const poker = useUnifiedCombatStore.getState();
+      poker.performPokerAction('attacker-piece', CombatAction.COUNTER_ATTACK, 9);
+      poker.applyDirectDamage(attackerSlot, 3, 'Minion attack');
+      const pending = useUnifiedCombatStore.getState().pokerCombatState;
+      expect(pending).toMatchObject({ phase: CombatPhase.PRE_FLOP, activePlayerId: 'defender-piece', isAllInShowdown: false });
+      expect(pending?.[attackerSlot]).toMatchObject({ hpCommitted: 19, reservedHpDamage: 3 });
+      expect(getPokerActionPermissions(pending, attackerSlot === 'opponent')).toMatchObject({
+        toCall: 9, callAmount: 5, isAllIn: true,
+      });
+      poker.performPokerAction('defender-piece', CombatAction.ENGAGE);
+      poker.maybeCloseBettingRound();
+      const settled = useUnifiedCombatStore.getState().pokerCombatState;
+      poker.resolvePokerCombat();
+      return { pending, settled, resolved: useUnifiedCombatStore.getState().pokerCombatState };
+    }
+
     const store = useUnifiedCombatStore.getState();
     store.initializePokerCombat(
       'attacker-piece',
       'Attacker',
-      createPet('attacker-pet'),
+      createPet('attacker-pet', 20),
       'defender-piece',
       'Defender',
-      createPet('defender-pet'),
+      createPet('defender-pet', 16),
       true,
       undefined,
       undefined,
@@ -562,16 +580,17 @@ describe('poker combat store exploit shields', () => {
       opponentPosition: 'big_blind',
       turnId: 'combat-canon:pre_flop:attacker-piece:0',
     });
+    const attackerHand = playAllIn('player');
 
     useUnifiedCombatStore.getState().reset();
     const defenderStore = useUnifiedCombatStore.getState();
     defenderStore.initializePokerCombat(
       'defender-piece',
       'Defender',
-      createPet('defender-pet'),
+      createPet('defender-pet', 16),
       'attacker-piece',
       'Attacker',
-      createPet('attacker-pet'),
+      createPet('attacker-pet', 20),
       true,
       undefined,
       undefined,
@@ -590,6 +609,25 @@ describe('poker combat store exploit shields', () => {
       opponentPosition: 'small_blind',
       turnId: attackerView?.turnId,
     });
+    expect(computePokerCombatStateHash(attackerView)).not.toBeNull();
+    expect(computePokerCombatStateHash(defenderView)).toBe(computePokerCombatStateHash(attackerView));
+    const defenderHand = playAllIn('opponent');
+    expect(computePokerCombatStateHash(defenderHand.pending)).toBe(computePokerCombatStateHash(attackerHand.pending));
+    expect(computePokerCombatStateHash(defenderHand.settled)).toBe(computePokerCombatStateHash(attackerHand.settled));
+
+    const attacker = {
+      playerId: 'attacker-piece', hpCommitted: 15, antePaid: 1,
+      pet: { stats: { currentHealth: 1 } },
+    };
+    const defender = {
+      playerId: 'defender-piece', hpCommitted: 15, antePaid: 1,
+      pet: { stats: { currentHealth: 0 } },
+    };
+    expect(attackerHand.settled).toMatchObject({ phase: CombatPhase.RESOLUTION, pot: 32, player: attacker, opponent: defender });
+    expect(defenderHand.settled).toMatchObject({ phase: CombatPhase.RESOLUTION, pot: 32, player: defender, opponent: attacker });
+    expect(computePokerCombatStateHash(defenderHand.resolved)).toBe(computePokerCombatStateHash(attackerHand.resolved));
+    expect(defenderHand.resolved?.opponent.pet.stats.currentHealth).toBe(attackerHand.resolved?.player.pet.stats.currentHealth);
+    expect(defenderHand.resolved?.player.pet.stats.currentHealth).toBe(attackerHand.resolved?.opponent.pet.stats.currentHealth);
   });
 
   it('overwrites the local projection with a server-notarized deadline and ignores later re-arms', () => {
@@ -672,7 +710,7 @@ describe('integer ante', () => {
     useUnifiedCombatStore.getState().reset();
   });
 
-  it('posts one dead HP from each player without raising the bet to call', () => {
+  it('posts one ante HP from each player without raising the bet to call', () => {
     useUnifiedCombatStore.getState().initializePokerCombat(
       'player-piece',
       'Player',
@@ -690,6 +728,8 @@ describe('integer ante', () => {
     expect(combat?.pot).toBe(DEFAULT_BLIND_CONFIG.smallBlind + DEFAULT_BLIND_CONFIG.bigBlind + 2);
     expect(combat?.player.hpCommitted).toBe(DEFAULT_BLIND_CONFIG.smallBlind);
     expect(combat?.opponent.hpCommitted).toBe(DEFAULT_BLIND_CONFIG.bigBlind);
+    expect(combat?.player.antePaid).toBe(1);
+    expect(combat?.opponent.antePaid).toBe(1);
     expect(combat?.player.pet.stats.currentHealth).toBe(40 - DEFAULT_BLIND_CONFIG.smallBlind - 1);
     expect(combat?.opponent.pet.stats.currentHealth).toBe(40 - DEFAULT_BLIND_CONFIG.bigBlind - 1);
   });

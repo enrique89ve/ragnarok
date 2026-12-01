@@ -45,14 +45,17 @@ import { getCachedHandEvaluation, clearHandCache } from '../../utils/poker/handC
 import {
   applyPokerHpDelta,
   applyPokerHpDeltaOnSlot,
+  applyPokerHeroDamage,
   commitPokerHp,
   growPokerHpMax,
   pokerHpChannelId,
+  readPokerHeroHealth,
+  readPokerStakedHp,
   settlePokerHp,
   settleResolvedPokerHp,
   uncommitPokerHp,
 } from '../../combat/pokerCombatHp';
-import { notifyHeroHpCredit, notifyOpponentHpDebit } from '../../combat/notifyCombatHp';
+import { notifyHeroHpCredit, notifyOpponentHpDebit, notifyPokerHeroHpDebit } from '../../combat/notifyCombatHp';
 import { compareHands } from '../../combat/modules/HandEvaluator';
 import { debug } from '../../config/debugConfig';
 import { applyStaminaShield, getExtraFoldPenalty } from '../../utils/poker/pokerSpellUtils';
@@ -548,6 +551,7 @@ export const createPokerCombatSlice: StateCreator<
       pet: playerPetCopy,
       holeCards: playerHoleCards,
       hpCommitted: 0,
+      wentAllIn: false,
       preBlindHealth: playerPetCopy.stats.currentHealth,
       heroArmor: playerAdvantage.hasAdvantage ? playerAdvantage.armorBonus : 0,
       statusEffects: [],
@@ -563,6 +567,7 @@ export const createPokerCombatSlice: StateCreator<
       pet: opponentPetCopy,
       holeCards: opponentHoleCards,
       hpCommitted: 0,
+      wentAllIn: false,
       preBlindHealth: opponentPetCopy.stats.currentHealth,
       heroArmor: opponentAdvantage.hasAdvantage ? opponentAdvantage.armorBonus : 0,
       statusEffects: [],
@@ -1124,34 +1129,28 @@ export const createPokerCombatSlice: StateCreator<
       },
     };
     
-    // Wager: betting_round_damage — deal damage to enemy hero at start of each betting round
-	    if (newPhase !== PokerCombatPhase.RESOLUTION && newPhase !== PokerCombatPhase.MULLIGAN) {
-      try {
-        const gs = (globalThis as Record<string, any>).__ragnarokGameStore?.getState()?.gameState;
-        if (gs) {
-          for (const m of (gs.players?.player?.battlefield || [])) {
-            const w = (m.card as any)?.wagerEffect;
-            if (w?.type === 'betting_round_damage') {
-              const hit = applyPokerHpDelta(phasedCombat, phasedCombat.opponent.playerId, -(w.value || 0));
-              if (hit) {
-                notifyOpponentHpDebit(phasedCombat, hit, 'betting_round_damage');
-                phasedCombat = hit.state;
-                emitWagerActivatedFromMinion('betting_round_damage', 'player', m.instanceId);
-              }
-            }
-          }
-          for (const m of (gs.players?.opponent?.battlefield || [])) {
-            const w = (m.card as any)?.wagerEffect;
-            if (w?.type === 'betting_round_damage') {
-              const hit = applyPokerHpDelta(phasedCombat, phasedCombat.player.playerId, -(w.value || 0));
-              if (hit) {
-                phasedCombat = hit.state;
-                emitWagerActivatedFromMinion('betting_round_damage', 'opponent', m.instanceId);
-              }
-            }
-          }
+    const roundDamage: Array<Parameters<typeof notifyPokerHeroHpDebit>[0] & { instanceId: string }> = [];
+    if (isTimedPokerDecisionPhase(newPhase)) {
+      const cards = (globalThis as Record<string, any>).__ragnarokGameStore?.getState()?.gameState;
+      for (const source of ['player', 'opponent'] as const) {
+        const target = source === 'player' ? 'opponent' : 'player';
+        for (const minion of cards?.players[source]?.battlefield ?? []) {
+          const wager = minion.card?.wagerEffect;
+          if (wager?.type !== 'betting_round_damage') continue;
+          const hit = applyPokerHeroDamage(phasedCombat, target, wager.value ?? 0);
+          if (!hit) continue;
+          phasedCombat = hit.state;
+          roundDamage.push({
+            sourceId: 'betting_round_damage',
+            instanceId: minion.instanceId,
+            source,
+            target,
+            targetHealthBefore: hit.heroHealth.before.current,
+            targetHealthAfter: hit.heroHealth.after.current,
+            armorAbsorbed: hit.absorbed,
+          });
         }
-      } catch { /* safe to skip */ }
+      }
     }
 
     // Use centralized utility for activePlayerId
@@ -1180,6 +1179,11 @@ export const createPokerCombatSlice: StateCreator<
       actionsThisRound: 0,
     }));
     set({ pokerDeck: deck, pokerCombatState: applyLocalPokerTurnClock(nextStreet) });
+    for (const { instanceId, ...hit } of roundDamage) {
+      notifyPokerHeroHpDebit(hit);
+      emitWagerActivatedFromMinion('betting_round_damage', hit.source, instanceId);
+    }
+
 
     const phaseTick = get()._nextLogTick();
     get().addLogEntry({
@@ -1225,8 +1229,10 @@ export const createPokerCombatSlice: StateCreator<
     const opponentMaxHP = combatState.opponent.pet.stats.maxHealth;
     const playerCurrentHP = combatState.player.pet.stats.currentHealth;
     const opponentCurrentHP = combatState.opponent.pet.stats.currentHealth;
-    const playerCommitted = combatState.player.hpCommitted;
-    const opponentCommitted = combatState.opponent.hpCommitted;
+    const playerStaked = readPokerStakedHp(combatState.player);
+    const opponentStaked = readPokerStakedHp(combatState.opponent);
+    const playerLiveHealth = readPokerHeroHealth(combatState.player);
+    const opponentLiveHealth = readPokerHeroHealth(combatState.opponent);
     let playerFinalArmor = combatState.player.heroArmor || 0;
     let opponentFinalArmor = combatState.opponent.heroArmor || 0;
     
@@ -1238,11 +1244,8 @@ export const createPokerCombatSlice: StateCreator<
       let opponentFinalHealth = opponentCurrentHP;
       
       // Winner recovers their own committed HP. Loser's stays deducted.
-      if (winner === 'player') {
-        playerFinalHealth = Math.min(playerCurrentHP + playerCommitted, playerMaxHP);
-      } else {
-        opponentFinalHealth = Math.min(opponentCurrentHP + opponentCommitted, opponentMaxHP);
-      }
+      if (winner === 'player') playerFinalHealth = playerLiveHealth;
+      else opponentFinalHealth = opponentLiveHealth;
 
       // Fold-specific wager effects
       try {
@@ -1265,16 +1268,17 @@ export const createPokerCombatSlice: StateCreator<
           for (const m of loserBf) {
             const w = (m.card as any)?.wagerEffect;
             if (w?.type === 'fold_penalty_to_healing') {
-              const loserCommittedHP = winner === 'player' ? opponentCommitted : playerCommitted;
-              if (winner === 'player') opponentFinalHealth = Math.min(opponentCurrentHP + loserCommittedHP, opponentMaxHP);
-              else playerFinalHealth = Math.min(playerCurrentHP + loserCommittedHP, playerMaxHP);
+              if (winner === 'player') opponentFinalHealth = opponentLiveHealth;
+              else playerFinalHealth = playerLiveHealth;
               emitWagerActivatedFromMinion('fold_penalty_to_healing', loserSide, m.instanceId);
             }
           }
         }
       } catch { /* safe to skip */ }
 
-      const loserCommitted = winner === 'player' ? opponentCommitted : playerCommitted;
+      const foldPenalty = loser === 'player'
+        ? playerLiveHealth - playerFinalHealth
+        : opponentLiveHealth - opponentFinalHealth;
       
       const emptyHand: EvaluatedHand = {
         rank: PokerHandRank.HIGH_CARD,
@@ -1294,7 +1298,7 @@ export const createPokerCombatSlice: StateCreator<
         opponentDamage: 0,
         playerFinalHealth: Math.max(0, playerFinalHealth),
         opponentFinalHealth: Math.max(0, opponentFinalHealth),
-        foldPenalty: loserCommitted,
+        foldPenalty,
         whoFolded: loser
       };
 
@@ -1337,7 +1341,7 @@ export const createPokerCombatSlice: StateCreator<
         id: `poker_fold_${foldTick}`,
         timestamp: foldTick,
         type: 'poker',
-        message: `${loser} folded - ${winner} recovers HP (${loserCommitted} HP lost by ${loser})`
+        message: `${loser} folded - ${winner} recovers HP (${foldPenalty} HP lost by ${loser})`
       });
       
       return resolution;
@@ -1410,7 +1414,7 @@ export const createPokerCombatSlice: StateCreator<
         ) => {
           const isWinner = winner === side;
           const participant = combatState[side];
-          const isAllIn = participant.hpCommitted > 0 && participant.pet.stats.currentHealth === 0;
+          const isAllIn = participant.wentAllIn ?? (participant.hpCommitted > 0 && participant.pet.stats.currentHealth === 0);
 
           switch (wager.type) {
             case 'showdown_win_armor':
@@ -1494,14 +1498,20 @@ export const createPokerCombatSlice: StateCreator<
       }
     } catch { /* game state unavailable during pure poker — safe to skip */ }
 
-    // Stakes were already debited when placed. Refund the winner's own stake
-    // (both on a draw), then apply minion damage to the resulting hero HP.
-    const playerDamage = winner === 'opponent' ? playerCommitted : 0;
-    const opponentDamage = winner === 'player' ? opponentCommitted : 0;
-    const playerAfterWager = Math.min(playerMaxHP, playerCurrentHP + playerCommitted - playerDamage);
-    const opponentAfterWager = Math.min(opponentMaxHP, opponentCurrentHP + opponentCommitted - opponentDamage);
-    const playerMinionDamage = wagerBonusDamageOpponent * minionDamageMultiplier + wagerSelfDamagePlayer;
-    const opponentMinionDamage = wagerBonusDamagePlayer * minionDamageMultiplier + wagerSelfDamageOpponent;
+    // Only the loser forfeits their stake. Damage already paid from reserved
+    // HP remains paid even when the held stake is returned to the winner.
+    const playerDamage = winner === 'opponent' ? Math.min(playerStaked, playerLiveHealth) : 0;
+    const opponentDamage = winner === 'player' ? Math.min(opponentStaked, opponentLiveHealth) : 0;
+    const playerIncomingDamage = wagerBonusDamageOpponent * minionDamageMultiplier;
+    const opponentIncomingDamage = wagerBonusDamagePlayer * minionDamageMultiplier;
+    const playerArmorAbsorbed = Math.min(playerFinalArmor, playerIncomingDamage);
+    const opponentArmorAbsorbed = Math.min(opponentFinalArmor, opponentIncomingDamage);
+    playerFinalArmor -= playerArmorAbsorbed;
+    opponentFinalArmor -= opponentArmorAbsorbed;
+    const playerAfterWager = playerLiveHealth - playerDamage;
+    const opponentAfterWager = opponentLiveHealth - opponentDamage;
+    const playerAfterMinions = Math.max(0, playerAfterWager - playerIncomingDamage + playerArmorAbsorbed);
+    const opponentAfterMinions = Math.max(0, opponentAfterWager - opponentIncomingDamage + opponentArmorAbsorbed);
     
     const resolution: CombatResolution = {
       winner,
@@ -1510,8 +1520,8 @@ export const createPokerCombatSlice: StateCreator<
       opponentHand,
       playerDamage,
       opponentDamage,
-      playerFinalHealth: Math.max(0, playerAfterWager - playerMinionDamage),
-      opponentFinalHealth: Math.max(0, opponentAfterWager - opponentMinionDamage),
+      playerFinalHealth: Math.max(0, playerAfterMinions - wagerSelfDamagePlayer),
+      opponentFinalHealth: Math.max(0, opponentAfterMinions - wagerSelfDamageOpponent),
       wagerDrawPlayer: wagerDrawPlayer || undefined,
       wagerDrawOpponent: wagerDrawOpponent || undefined,
       wagerAoeDamagePlayer: wagerAoeDamagePlayer || undefined,
@@ -1553,6 +1563,26 @@ export const createPokerCombatSlice: StateCreator<
 			resolution,
 		},
 	      });
+		  for (const [target, before, after, final, armorAbsorbed] of [
+			  ['player', playerAfterWager, playerAfterMinions, resolution.playerFinalHealth, playerArmorAbsorbed],
+			  ['opponent', opponentAfterWager, opponentAfterMinions, resolution.opponentFinalHealth, opponentArmorAbsorbed],
+		  ] as const) {
+			  notifyPokerHeroHpDebit({
+				  sourceId: 'showdown-minion',
+				  source: target === 'player' ? 'opponent' : 'player',
+				  target,
+				  targetHealthBefore: before,
+				  targetHealthAfter: after,
+				  armorAbsorbed,
+			  });
+			  notifyPokerHeroHpDebit({
+				  sourceId: 'showdown-self-damage',
+				  source: target,
+				  target,
+				  targetHealthBefore: after,
+				  targetHealthAfter: final,
+			  });
+		  }
     }
     
     const showdownTick = get()._nextLogTick();
@@ -1739,7 +1769,7 @@ export const createPokerCombatSlice: StateCreator<
       }
     }
     
-    const newArmor = buffs.armor !== undefined ? currentArmor + buffs.armor : currentArmor;
+    const newArmor = Math.min(MAX_ARMOR, Math.max(0, currentArmor + (buffs.armor ?? 0)));
     
     set({
       pokerCombatState: {
@@ -1771,7 +1801,7 @@ export const createPokerCombatSlice: StateCreator<
         combat = grown.state;
       }
     }
-    const newArmor = buffs.armor !== undefined ? currentArmor + buffs.armor : currentArmor;
+    const newArmor = Math.min(MAX_ARMOR, Math.max(0, currentArmor + (buffs.armor ?? 0)));
     const newAttack = buffs.attack !== undefined
       ? combat.opponent.pet.stats.attack + buffs.attack
       : combat.opponent.pet.stats.attack;
@@ -1802,7 +1832,7 @@ export const createPokerCombatSlice: StateCreator<
         ...state.pokerCombatState,
         player: {
           ...state.pokerCombatState.player,
-          heroArmor: currentArmor + amount
+          heroArmor: Math.min(MAX_ARMOR, Math.max(0, currentArmor + amount))
         }
       }
     });
@@ -1824,7 +1854,7 @@ export const createPokerCombatSlice: StateCreator<
         ...state.pokerCombatState,
         opponent: {
           ...state.pokerCombatState.opponent,
-          heroArmor: Math.max(0, currentArmor + amount),
+          heroArmor: Math.min(MAX_ARMOR, Math.max(0, currentArmor + amount)),
         },
       },
     });
@@ -1925,6 +1955,7 @@ export const createPokerCombatSlice: StateCreator<
         player: {
           ...settledHand.player,
           antePaid: 0,
+          wentAllIn: false,
           holeCards: playerHoleCards,
           preBlindHealth: playerFinalHP,
           isReady: false,
@@ -1940,6 +1971,7 @@ export const createPokerCombatSlice: StateCreator<
         opponent: {
           ...settledHand.opponent,
           antePaid: 0,
+          wentAllIn: false,
           holeCards: opponentHoleCards,
           preBlindHealth: opponentFinalHP,
           isReady: false,
@@ -1963,7 +1995,9 @@ export const createPokerCombatSlice: StateCreator<
     const combatState = get().pokerCombatState;
     if (!combatState || !isTimedPokerDecisionPhase(combatState.phase)) return;
 
-    const settled = closeAllInBetting(combatState);
+    const heroDefeated = readPokerHeroHealth(combatState.player) === 0
+      || readPokerHeroHealth(combatState.opponent) === 0;
+    const settled = closeAllInBetting(combatState, heroDefeated);
     if (settled !== combatState) {
       set({ pokerCombatState: applyLocalPokerTurnClock(settled) });
     }
@@ -1974,28 +2008,45 @@ export const createPokerCombatSlice: StateCreator<
     }
   },
 
-  applyDirectDamage: (targetPlayerId: 'player' | 'opponent', damage: number, sourceDescription?: string) => {
+  applyDirectDamage: (targetPlayerId, damage, sourceDescription, armorRule = 'absorb') => {
     const state = get();
     if (!state.pokerCombatState) return;
 
-    const struck = applyPokerHpDeltaOnSlot(state.pokerCombatState, targetPlayerId, -damage);
+    const struck = applyPokerHeroDamage(state.pokerCombatState, targetPlayerId, damage, armorRule);
     if (!struck) return;
-    notifyOpponentHpDebit(state.pokerCombatState, struck, sourceDescription || 'direct-damage');
 
-    const target = targetPlayerId === 'player' ? struck.state.player : struck.state.opponent;
-    const damageTick = get()._nextLogTick();
-    get().addLogEntry({
-      id: `damage_${damageTick}`,
-      timestamp: damageTick,
-      type: 'damage',
-      message: `${sourceDescription || 'Attack'} dealt ${damage} damage to ${target.playerName}`
-    });
-
-    const targetIsLethal = struck.transition.before.current > 0 && target.pet.stats.currentHealth === 0;
+    const targetIsLethal = struck.heroHealth.before.current > 0 && struck.heroHealth.after.current === 0;
     const nextState = targetIsLethal && isTimedPokerDecisionPhase(struck.state.phase)
       ? applyLocalPokerTurnClock(closeAllInBetting(struck.state, true))
       : struck.state;
     set({ pokerCombatState: nextState });
+
+    const source = sourceDescription || 'Attack';
+    if (damage < 0) {
+      notifyHeroHpCredit(nextState, struck, source);
+    } else {
+      notifyPokerHeroHpDebit({
+        sourceId: source,
+        source: targetPlayerId === 'player' ? 'opponent' : 'player',
+        target: targetPlayerId,
+        targetHealthBefore: struck.heroHealth.before.current,
+        targetHealthAfter: struck.heroHealth.after.current,
+        armorAbsorbed: struck.absorbed,
+      });
+      const damageTick = get()._nextLogTick();
+      const armorText = struck.absorbed > 0 ? ` (${struck.absorbed} absorbed by armor)` : '';
+      const hpDamage = -struck.heroHealth.applied;
+      const targetName = nextState[targetPlayerId].playerName;
+      const message = hpDamage === 0 && struck.absorbed > 0
+        ? `${targetName} blocked ${struck.absorbed} with armor`
+        : `${source} dealt ${hpDamage} damage to ${targetName}${armorText}`;
+      get().addLogEntry({
+        id: `damage_${damageTick}`,
+        timestamp: damageTick,
+        type: 'damage',
+        message,
+      });
+    }
 
     // Auxiliary damage is itself a committed command in P2P. Once it makes a
     // hero lethal, close the same deterministic showdown barrier used by a

@@ -292,8 +292,10 @@ export interface PlayerCombatState {
   holeCards: PokerCard[];   // Player's 2 private cards
   currentAction?: CombatAction;
   hpCommitted: number;      // Total HP at risk in blinds and wagers
+  wentAllIn?: boolean;      // A wager or blind emptied the stack this hand
   antePaid?: number;         // HP reserved separately from the amount to call
-  preBlindHealth: number;   // HP BEFORE blinds/antes were deducted (for proper HP persistence back to chess)
+  reservedHpDamage?: number; // Combat damage already absorbed by reserved HP
+  preBlindHealth: number;   // HP before the blinds and antes in the current hand
   heroArmor: number;        // Armor that absorbs damage before HP, granted by elemental advantage (+20)
   statusEffects: StatusEffect[];
   mana: number;
@@ -312,7 +314,7 @@ export interface CommunityCards {
 }
 
 /**
- * Position roles in poker (fixed for entire match in Ragnarok)
+ * Heads-up position roles for the current Poker hand
  */
 export type PokerPosition = 'small_blind' | 'big_blind';
 
@@ -345,7 +347,7 @@ export interface PokerCombatState {
   player: PlayerCombatState;
   opponent: PlayerCombatState;
   communityCards: CommunityCards;
-  currentBet: number;       // Current HP commitment to match
+  currentBet: number;       // Hand commitment to match, or 0 before a street opening bet
   pot: number;              // Total committed HP
   turnTimer: number;        // Seconds remaining, derived from turnDeadlineAtMs
   maxTurnTime: number;      // Default turn duration in seconds
@@ -368,12 +370,11 @@ export interface PokerCombatState {
   
   // Blind/Ante system (standard poker rules)
   blindConfig: BlindConfig;
-  playerPosition: PokerPosition;   // Player's fixed position for entire match
-  opponentPosition: PokerPosition; // Opponent's fixed position for entire match
+  playerPosition: PokerPosition;
+  opponentPosition: PokerPosition;
   blindsPosted: boolean;           // True once blinds have been collected this hand
   
-  // All-in showdown - when both players have no HP left to bet
-  isAllInShowdown: boolean;        // True when both players are all-in, auto-reveal remaining cards
+  isAllInShowdown: boolean;        // Betting is complete with at least one all-in, reveal remaining cards
   
   // First strike system - attacker deals 15 damage at combat start
   firstStrike?: {

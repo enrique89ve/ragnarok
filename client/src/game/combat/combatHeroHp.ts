@@ -1,8 +1,7 @@
 import type { Player } from '../types';
 import type { PokerCombatState } from '../types/PokerCombatTypes';
-import { combatHpFromPlayer } from './playerCombatHp';
 import type { CombatHpAccount } from './combatHp';
-import type { PokerHpSlot } from './pokerCombatHp';
+import { readPokerHeroHealth, readPokerStakedHp, type PokerHpSlot } from './pokerCombatHp';
 
 export function readCardsHeroHp(player: Pick<Player, 'heroHealth' | 'health' | 'maxHealth'>): CombatHpAccount {
 	const current = player.heroHealth ?? player.health ?? 0;
@@ -19,5 +18,10 @@ export function readViewerCombatHeroHp(
 	slot: PokerHpSlot,
 ): CombatHpAccount | null {
 	if (!state) return null;
-	return combatHpFromPlayer(slot === 'player' ? state.player : state.opponent);
+	const participant = state[slot];
+	return {
+		current: readPokerHeroHealth(participant),
+		max: participant.pet.stats.maxHealth,
+		committed: readPokerStakedHp(participant),
+	};
 }

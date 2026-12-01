@@ -374,7 +374,7 @@ legal.
 
 ### Hand Rankings (Norse Theme)
 
-Pure No-Limit Hold'em rules. The best hand wins the pot — no damage multipliers, no lucky bonuses. You lose only what you bet. Skill is in the betting, reading, and folding.
+Showdown compares the best five-card hands using Texas Hold’em rankings. Ragnarok applies card effects separately from the HP wager, including effects that can change a hand’s rank. The showdown winner recovers their own stake. The losing stake is never multiplied.
 
 | Rank | Norse Name | Poker Name |
 |------|------------|------------|
@@ -393,60 +393,53 @@ Pure No-Limit Hold'em rules. The best hand wins the pot — no damage multiplier
 
 | Action | Poker Equivalent | Effect | Stamina Cost |
 |--------|------------------|--------|--------------|
-| **Attack** | Bet | Commit HP to deal damage | Variable (based on amount) |
-| **Counter Attack** | Raise | Increase attack commitment | Variable |
-| **Engage** | Call | Match opponent's attack | FREE |
+| **Attack** | Bet | Open wagering on the street | 1 STA per 10 HP, rounded up |
+| **Counter Attack** | Raise | Pay the call and add a raise increment | 1 STA per 10 HP of the increment, rounded up |
+| **Engage** | Call | Match the wager, up to your remaining HP | FREE |
 | **Brace** | Fold | Defensive stance, take penalty | 1 Stamina |
 | **Defend** | Check | No action, maintain position | FREE (+1 Stamina gain) |
 
-### Blind Structure
+### Blinds and all-ins
 
-- **Small Blind (SB)**: 5 HP
-- **Big Blind (BB)**: 10 HP
-- **Ante**: 1 HP per player, posted as dead money. It enters the pot and does not raise the bet to call.
+- Small blind (SB): 5 HP. Big blind (BB): 10 HP. Each hero antes 1 HP.
+  The default opening pot is 17 HP. The ante is at risk but does not count
+  toward matching a wager. Forced stakes are capped at the hero's remaining HP.
+- The SB acts first pre-flop. The BB acts first on Faith, Foresight and
+  Destiny. When the SB calls the blind, the BB may check or raise.
+- The minimum opening bet is the big blind. Each full raise sets the next
+  minimum raise increment for that street. A hero can wager less than the
+  minimum by committing their entire HP stack within the aggression rules.
+- Zero available HP means the hero is all-in. An all-in wager leaves the
+  opponent a Call or Fold when they still owe HP. In heads-up combat, an
+  unmatched excess is refunded when the opponent calls short. The board then
+  runs out to showdown when neither side has a decision left.
 
-**Starting Pot**: 17 HP (SB 5 + BB 10 + Ante 1 × 2)
+### HP settlement
 
-> **Source of Truth**: `client/src/game/types/PokerCombatTypes.ts` - `DEFAULT_BLIND_CONFIG`, posted in `advancePokerPhase`
+Wagers reserve available HP during the hand. At showdown, the winner recovers
+their own stake, including their ante and blinds. The loser forfeits their own
+matched stake. A tie returns both stakes. Monster attacks and card effects
+apply independently of wager settlement.
 
-### Combat Resolution (Option A Rules)
+Hero armor is shared between the cards and poker systems. It absorbs ordinary
+attacks, hostile hero powers, weapon effects and Wager damage before HP.
+First Strike bypasses armor. Health costs, including Blood Price and the
+self-damage printed on a power, come directly from HP. An all-in card effect
+remembers the wager even if a later short call returns some of it. Surviving
+pieces return to chess with their settled HP.
 
-This game uses a **survival-based poker system** where HP is deducted during betting:
+For example, if two heroes each add 24 HP on Faith and showdown follows, the
+winner recovers those 24 HP and gains 0 HP from the wager. The loser forfeits
+those 24 HP once, in addition to their own earlier stakes and any monster
+damage they took. The pot display is the total at risk from both heroes.
 
-1. **HP is deducted during betting** - When you commit HP to the pot, it's immediately subtracted from your health
-2. Both players reveal their best 5-card hand (2 hole cards + 5 community cards)
-3. Higher-ranked hand wins
-4. **Winner heals** - Recovers only their own committed HP (not the opponent's)
-5. **Loser keeps loss** - Does not recover their committed HP
-6. If piece HP reaches 0, the piece is eliminated
+On a fold, the folder forfeits their own stake and loses 1 Stamina. The winner
+recovers their own stake, including any uncalled wager. Card effects may apply
+their own documented modifiers.
 
-**Example Showdown:**
-```
-Player commits 30 HP → Player HP: 100 → 70
-AI commits 20 HP → AI HP: 100 → 80
-
-Player wins with Odin's Eye (Flush):
-- Player heals 30 HP → Player HP: 70 → 100
-- AI keeps loss → AI HP: 80 (lost 20 HP permanently)
-```
-
-### Fold Penalty
-
-Folding (Brace) results in:
-- **Already committed HP is lost** - No recovery for the folder
-- **Winner heals** - Recovers their own committed HP
-- **Stamina Penalty**: -1 STA
-- Armor absorbs damage first, then remaining damage applies to HP
-
-**Example Fold:**
-```
-Player commits 20 HP, then folds:
-- Player HP: 100 → 80 (20 HP lost permanently)
-- Opponent recovers their committed HP
-- Player loses 1 STA
-```
-
-> **Source of Truth**: `client/src/game/stores/combat/pokerCombatSlice.ts` - resolvePokerShowdown function
+The rules are implemented in
+[`pokerActionRules.ts`](../client/src/game/combat/rules/pokerActionRules.ts)
+and [`pokerCombatSlice.ts`](../client/src/game/stores/combat/pokerCombatSlice.ts).
 
 ### Poker Spells
 

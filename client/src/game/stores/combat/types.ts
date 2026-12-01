@@ -204,7 +204,7 @@ export interface PokerCombatSliceActions {
   markBothPlayersReady: () => void;
   startNextHand: (resolution?: CombatResolution) => void;
   maybeCloseBettingRound: () => void;
-  applyDirectDamage: (targetPlayerId: 'player' | 'opponent', damage: number, sourceDescription?: string) => void;
+  applyDirectDamage: (targetPlayerId: 'player' | 'opponent', damage: number, sourceDescription?: string, armorRule?: 'absorb' | 'bypass') => void;
   setPokerSlotsSwapped: (swapped: boolean) => void;
 }
 

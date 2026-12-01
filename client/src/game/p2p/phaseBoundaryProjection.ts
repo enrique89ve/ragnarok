@@ -52,6 +52,8 @@ function canonicalPlayer(player: PlayerCombatState) {
 		currentAction: player.currentAction ?? null,
 		hpCommitted: player.hpCommitted,
 		antePaid: player.antePaid ?? 0,
+		wentAllIn: player.wentAllIn ?? null,
+		reservedHpDamage: player.reservedHpDamage ?? 0,
 		preBlindHealth: player.preBlindHealth,
 		heroArmor: player.heroArmor,
 		statusEffects: player.statusEffects.map((effect) => ({

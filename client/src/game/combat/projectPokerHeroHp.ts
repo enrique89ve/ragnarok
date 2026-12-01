@@ -1,6 +1,6 @@
 import { useGameStore } from '../stores/gameStore';
 import type { PokerCombatState } from '../types/PokerCombatTypes';
-import { combatHpFromPlayer } from './playerCombatHp';
+import { readPokerHeroHealth } from './pokerCombatHp';
 import { isPokerHeroHpProjectionLocked, withPokerHeroHpProjectionLock } from './hpProjectionLock';
 
 /**
@@ -12,15 +12,19 @@ export function projectPokerHeroHpToCards(state: PokerCombatState | null): void 
 	const gameState = useGameStore.getState().gameState;
 	if (!gameState) return;
 
-	const playerHp = combatHpFromPlayer(state.player);
-	const opponentHp = combatHpFromPlayer(state.opponent);
+	const playerHp = readPokerHeroHealth(state.player);
+	const opponentHp = readPokerHeroHealth(state.opponent);
+	const playerMaxHp = state.player.pet.stats.maxHealth;
+	const opponentMaxHp = state.opponent.pet.stats.maxHealth;
 	const player = gameState.players.player;
 	const opponent = gameState.players.opponent;
 	if (
-		(player.heroHealth ?? player.health) === playerHp.current
-		&& player.maxHealth === playerHp.max
-		&& (opponent.heroHealth ?? opponent.health) === opponentHp.current
-		&& opponent.maxHealth === opponentHp.max
+		(player.heroHealth ?? player.health) === playerHp
+		&& player.maxHealth === playerMaxHp
+		&& (player.heroArmor ?? 0) === state.player.heroArmor
+		&& (opponent.heroHealth ?? opponent.health) === opponentHp
+		&& opponent.maxHealth === opponentMaxHp
+		&& (opponent.heroArmor ?? 0) === state.opponent.heroArmor
 	) {
 		return;
 	}
@@ -33,15 +37,17 @@ export function projectPokerHeroHpToCards(state: PokerCombatState | null): void 
 					...gameState.players,
 					player: {
 						...player,
-						health: playerHp.current,
-						heroHealth: playerHp.current,
-						maxHealth: playerHp.max,
+						health: playerHp,
+						heroHealth: playerHp,
+						maxHealth: playerMaxHp,
+					heroArmor: state.player.heroArmor,
 					},
 					opponent: {
 						...opponent,
-						health: opponentHp.current,
-						heroHealth: opponentHp.current,
-						maxHealth: opponentHp.max,
+						health: opponentHp,
+						heroHealth: opponentHp,
+						maxHealth: opponentMaxHp,
+					heroArmor: state.opponent.heroArmor,
 					},
 				},
 			},
