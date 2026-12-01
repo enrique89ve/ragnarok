@@ -220,4 +220,21 @@ describe('getSmartAIAction', () => {
 
 		expect(getSmartAIAction(state, false, config).action).toBe(CombatAction.COUNTER_ATTACK);
 	});
+
+	it('is more willing to call the same price when more matched HP is at stake', () => {
+		const state = createPreFlopAiState({ currentBet: 20, pot: 30 });
+		state.player.hpCommitted = 20;
+		state.opponent.pet.stats.currentStamina = 0;
+		state.opponent.holeCards = [
+			{ suit: 'hearts', value: '9', numericValue: 9 },
+			{ suit: 'clubs', value: '5', numericValue: 5 },
+		];
+		expect(getSmartAIAction(state, false, config).action).toBe(CombatAction.BRACE);
+
+		state.currentBet = 50;
+		state.pot = 90;
+		state.player.hpCommitted = 50;
+		state.opponent.hpCommitted = 40;
+		expect(getSmartAIAction(state, false, config).action).toBe(CombatAction.ENGAGE);
+	});
 });

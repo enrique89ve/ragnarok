@@ -37,8 +37,8 @@ const DEFAULT_AI_CONFIG: AIConfig = {
  * Calculate pot odds as a ratio
  */
 function calculatePotOdds(toCall: number, potSize: number): number {
-  if (toCall <= 0) return 1;
-  return potSize / (potSize + toCall);
+  if (toCall <= 0) return 0;
+  return toCall / (potSize + toCall);
 }
 
 /**
@@ -125,7 +125,7 @@ function decideWithBetToCall(
     };
   }
   
-  if (handStrength >= potOdds * 0.8 && canCall) {
+  if (handStrength >= potOdds && canCall) {
     if (shouldBluff({ ...config, bluffFrequency: 0.1 }, handStrength) && canRaise) {
       const raiseAmount = Math.min(minBet * 2, maxBetAmount);
       return {
@@ -138,7 +138,7 @@ function decideWithBetToCall(
     return {
       action: CombatAction.ENGAGE,
       betAmount: 0,
-      reasoning: `Pot odds favorable (${(handStrength * 100).toFixed(0)}% > ${(potOdds * 80).toFixed(0)}%), calling`
+      reasoning: `Pot odds favorable (${(handStrength * 100).toFixed(0)}% > ${(potOdds * 100).toFixed(0)}%), calling`
     };
   }
   
@@ -156,11 +156,11 @@ function decideWithBetToCall(
     }
   }
   
-  if (handStrength < potOdds * 0.5) {
+  if (handStrength < potOdds) {
     return {
       action: CombatAction.BRACE,
       betAmount: 0,
-      reasoning: `Hand too weak (${(handStrength * 100).toFixed(0)}% < ${(potOdds * 50).toFixed(0)}%), folding`
+      reasoning: `Hand too weak (${(handStrength * 100).toFixed(0)}% < ${(potOdds * 100).toFixed(0)}%), folding`
     };
   }
   
