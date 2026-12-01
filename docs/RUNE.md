@@ -1,41 +1,18 @@
-## RUNE — quick reference
+# RUNE — quick reference
 
 One stop for everything RUNE. Other docs link here; this file is authoritative for caps, source keys, endpoints, and code pointers.
 
-## TL;DR
+## Active F1 settlement
 
-F1 RUNE is a resettable IndexedDB/replay projection. It is local authority for
-gameplay validation, never a Hive canonical ledger or wallet balance. F2/F3
-replay/canonical rules below apply only when their phase capability is enabled.
+Alfa credits eligible campaign first clears, completed daily claims and P2P
+settlements through IndexedDB/replay. A daily claim becomes claimed after
+commit. P2P also projects local ELO, SeasonScore and eligible CardXP/levels.
+Local RUNE is resettable and remains in the browser for the active account
+and epoch. F1 Hive gameplay claims and RUNE spending are gated.
 
-Older sections in this file describe the future Hive ledger and are explicitly
-F2/F3-only when they mention broadcaster, chain handlers or wallet balances.
-
-- Non-transferable, season-scoped, replay-derived from chain ops.
-- Bank-ledger model: every ledger entry has one balance owner, and that owner is derived from the authenticated Hive broadcaster or from **Winner-Posted Match Result** replay ([ADR 0008](./adr/0008-winner-posted-match-result.md)).
-- Earned via P2P ranked wins, campaign first-clears, and daily quests. Spent via `rune_exchange` for packs.
-- Each source has an independent per-account cap. **P2P (100), campaign (10), and daily quest (20) do NOT share quota** — same account can hold up to 100 + 10 + 20 = 130 RUNE/season.
-- P2P is canon-only in the current gameplay-only testnet: the on-chain handler
-  is wired but the client does **not** sign or broadcast `match_result`. The
-  ranked contract is [ADR 0008](./adr/0008-winner-posted-match-result.md);
-  it is not a current gameplay gate (see [ADR 0007](./adr/0007-p2p-gameplay-only-testnet.md)).
-  The current earn surface is **campaign (10) + daily quest (20) = 30
-  RUNE/season per account**.
-
-## F1 local settlement
-
-In `local-gameplay-v1`, campaign first-clear, daily quests and P2P settlement
-write local `RuneLedgerEntry` records in IndexedDB/replay. The batch is
-idempotent; daily `claimed` changes only after commit. Local ELO, SeasonScore,
-CardXP and level-ups are likewise persisted locally. No Keychain, broadcast,
-outbox, Hive `custom_json`, NFTLox write or canonical balance is involved.
-
-F2's future Hive path may accept an explicit claim but remains `awaiting-replay`
-until replay confirms it. F3 is the canonical path. Local values are useful
-test authority, not transferable value.
-- Historical QA full-catalog profiles called the victory feedback a “preview”. In
-  F1, the local replay commit creates the local RUNE ledger entry and is the
-  authority; it is still not a Hive canonical ledger.
+Hive RUNE is replay-derived, non-transferable and season-scoped. It has
+independent P2P, campaign and daily per-account caps. The Hive ledger rules
+below apply to enabled capabilities. [Runtime phases](./TESTNET_PHASES.md)
 
 ## Bank-ledger anti-cheat contract
 
@@ -74,39 +51,22 @@ Hard invariants:
 
 | Source | F1 local gameplay | F2 Hive testnet | F3 mainnet |
 |---|---|---|---|
-| `p2p_ranked` | local settlement | Hive replay, no official ranking | canonical/official when enabled |
-| `campaign_first_clear` | local IDB commit | Hive replay | canonical |
+| `p2p_ranked` | local settlement | ranked match replay rejected | canonical/official when enabled |
+| `campaign_first_clear` | local IDB commit | historical V1 replay only; new verified replay pending | canonical when verification is active |
 | `daily_quest_claim` | local batch commit | explicit broadcast, then awaiting replay | canonical |
 | `reward_claim` (tournament) | unavailable | future explicit path | enabled by policy |
 | `rune_exchange` (sink) | disabled | disabled | enabled by F3 policy |
 
-The P2P broadcast stub lives in [client/src/game/match/modes/p2p/lifecycle.ts](../client/src/game/match/modes/p2p/lifecycle.ts). ADR 0007 keeps it disabled for the gameplay-only testnet even if a local winner exists: no result signature, Keychain prompt, Hive operation or P2P economic mutation is authorized. Canon emission caps stay declared so the cap structure is forward-compatible.
+Current Quick Match exports and settles locally. Ranked Hive replay requires
+its own release gate. Campaign V1 replay only accepts the configured
+historical range. [Ranked ADR](./adr/0008-winner-posted-match-result.md) ·
+[Campaign integrity](./CAMPAIGN_ECONOMIC_INTEGRITY.md)
 
-## Historical/future reward preview terminology
-
-Older QA profiles may have calculated and displayed local reward feedback at P2P
-game-over so testers can validate the future reward UX. The projected winner
-RUNE should use the same current testnet season value as ranked P2P
-(`TESTNET_RUNE_ECONOMY.p2pWinRune`, currently `2`), and local match/profile XP
-should come from the P2P reward channel. This calculation is display/local
-progress only.
-
-It must not:
-
-- write a `RuneLedgerEntry`;
-- appear in `/api/chain/player/:username/rune`, `/api/chain/rune/state`,
-  `/api/chain/rune/ledger`, or `/api/chain/rune/balances`;
-- affect wallet balance, Season Score, ELO, caps, source keys, or prize
-  eligibility;
-- create CardXP, `level_up`, or NFTLox `mutableData` writes;
-- survive a stage, protocol id, reset epoch, account, profile, or mainnet
-  migration boundary.
-
-Cache keys for this preview must include stage, protocol id, reset epoch,
-account, and match id. On any mismatch, the UI must ignore or purge the preview
-before rendering. Result-only evidence remains insufficient for `p2p_ranked`;
-the economic path starts at dual `match_anchor` plus a winner-posted,
-deterministically replayable result (ADR 0008).
+For mainnet ranked replay, `VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK`
+sets the first irreversible operation block that uses the mainnet reward
+table (1 RUNE per win). Earlier results and configurations without an
+activation block retain the historical 2 RUNE rule. Agree on the block
+before activation and rebuild projections with the matching fingerprint.
 
 ## Caps (testnet)
 
@@ -295,7 +255,7 @@ These are explicit non-goals of v1 and must not be implemented:
 
 - [TOKEN_AXIS.md](./TOKEN_AXIS.md) — RUNE in context with NFT / Eitr / DUAT axes
 - [CAMPAIGN_PROTOCOL_V1.md](./CAMPAIGN_PROTOCOL_V1.md) — full campaign-result op shape
-- [BETA_TESTNET_SCOPE.md](./BETA_TESTNET_SCOPE.md) — beta scope including RUNE participation
+- [Testnet phases](./TESTNET_PHASES.md) — reward authority and activation
 - [RAGNAROK_PROTOCOL_V1.md](./RAGNAROK_PROTOCOL_V1.md) — wire-level op canon
 - [ADR 0001](./adr/0001-eitr-v1-canonical.md) — Eitr, the sibling token (non-goals around RUNE/Eitr conversion)
 - [ADR 0005](./adr/0005-rune-owner-signed-ledger-protocol.md) — RUNE owner-signed bank-ledger model

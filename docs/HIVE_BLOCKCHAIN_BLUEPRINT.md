@@ -37,7 +37,7 @@
 13. [Key Design Invariants](#13-key-design-invariants)
 14. [Design Philosophy: Ordinals-Style Reader Model](#14-design-philosophy-ordinals-style-reader-model)
 15. [Anti-Cheat Hardening Notes](#15-anti-cheat-hardening-notes)
-16. [Card XP, Leveling & Evolution System](#16-card-xp-leveling--evolution-system)
+16. [Card XP, Leveling & Evolution System](#16-nft-card-xp-leveling--evolution-system)
 17. [Multisig Governance (Genesis & Authority)](#17-multisig-governance-genesis--authority)
 18. [Treasury Multisig & Fund Management](#18-treasury-multisig--fund-management)
 

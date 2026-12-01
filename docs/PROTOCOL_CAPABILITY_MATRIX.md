@@ -32,7 +32,8 @@ deterministic rejection, not a hidden network attempt.
 
 - `localSettlement`: permits the local IndexedDB/replay settlement authority.
 - `hiveBroadcast`: permits external Hive transaction/custom-json broadcast.
-- `walletLogin`: permits identity/login discovery without signing or invocation.
+- `walletLogin`: permits the visible Hive identity flow, including the login
+  proof where the runtime requests it.
 - `walletInvocation`: permits an explicit Keychain/wallet operation.
 - `p2pMatchAcceptance`: permits the one explicit Quick Match Find/delegation
   Posting signature that authorizes matchmaking search and the P2P handshake.
@@ -52,13 +53,17 @@ deterministic rejection, not a hidden network attempt.
 |---|---|---|---|
 | UI | `client/src/game/runtime/phaseCapabilityGate.ts`, `client/src/App.tsx` | Routes render disabled surfaces without mounting mutation pages | `/marketplace` is labeled for its actual enabled profile |
 | HiveSync | `client/src/data/HiveSync.ts` | Checks `hiveBroadcast` before username/Keychain and then concrete capability | `{success:false,error:'capability_disabled: ...'}` |
-| protocol-core | `shared/protocol-core/phaseGate.ts`, `apply.ts` | Finality is checked first, then concrete capability before a handler | local market/pack apply is rejected deterministically |
+| protocol-core | `shared/protocol-core/phaseGate.ts`, `apply.ts` | Finality is checked first. F1 applies the action gate before handlers. `officialRanking` also gates Hive match replay in F2. | F2 match results are rejected before reading or mutating settlement state |
 | server | `server/middleware/protocolCapabilityGate.ts`, `server/routes.ts` | Mutation middleware rejects before state reads | HTTP `409` JSON `{code:'capability_disabled',capability:'marketplace',phaseId:'local-gameplay-v1'}` |
 
-Starter/QA reads remain available; a read path is not evidence that its
-mutation capability is enabled. The UI copy is currently generic where a
-profile-specific label is not available; dynamic copy validation/correction is
-an explicit Period 6 task.
+Starter and QA reads remain available under their phase rules.
+`officialRanking` gates Hive `match_anchor` and `match_result` before
+wallet access and replay. F2 game results also skip external packaging.
+F1 P2P continues through local IndexedDB settlement. F2 pack, DUAT pack claim
+and marketplace operations are rejected at replay and wallet boundaries.
+Operators can authorize legacy replay through an explicit irreversible
+cutoff. The cutoff leaves wallet submission gated.
+[Cutover](./TESTNET_RUNBOOK.md#closed-beta-cutover)
 
 | Profile | Settlement | Economy | Wallet |
 |---|---|---|---|
@@ -69,8 +74,8 @@ an explicit Period 6 task.
 F1 `walletLogin=true` and `walletInvocation=false` is intentional: identity
 may be established, generic gameplay/claim wallet operations remain closed,
 and Quick Match is the sole narrow exception: `Find` uses the separate
-`p2pMatchAcceptance=true` capability exactly once per player to sign the
-Posting delegation proof. `Accept` signs locally with the delegated ephemeral
+`p2pMatchAcceptance=true` capability to sign the Posting delegation proof
+when there is no reusable delegation. `Accept` signs locally with the delegated ephemeral
 key (`sessionSig`), and `session_authorize` reuses the accepted proof without
 opening Keychain again. See the
 [phase explanation](./TESTNET_PHASES.md) and [migration runbook](./PHASE_MIGRATION_RUNBOOK.md).

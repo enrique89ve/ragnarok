@@ -83,8 +83,9 @@ for Hive. Ranked beta must mint and consume it.
 
 ## Alfa now
 
-No `match_anchor`, no `match_result`, no receipt-for-Hive, no P2P RUNE/ELO.
-`game_over` is local tester evidence.
+Alfa settles P2P RUNE and ELO through F1 local replay. The Hive anchor,
+result and terminal receipt remain deferred.
+[Phase authority](../TESTNET_PHASES.md)
 
 ## Closed Beta slices (order)
 

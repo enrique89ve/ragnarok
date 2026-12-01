@@ -62,10 +62,17 @@ gameplay visual event
 
 No second timer runtime: `gameEffectCoordinator` + Zustand stay authoritative.
 
-## Agent orchestration (how we build this)
+## Chess capture and result pacing
 
-See `.scratch/presentation-orchestration/PRD.md` for issue slices, harness gates
-per slice, and which agent role runs each phase.
+The chess reducer applies the capture and records pending combat first.
+The coordinator waits for the capture marker to clear before opening the
+combat handoff. The capture store gives the marker a 4.5-second fallback.
+The local AI waits for capture and result presentation to release the board.
+Check that reduced motion, a cancelled animation and a tab visibility
+change always release these holds. Canonical moves and P2P checkpoint
+inputs come from applied gameplay state.
+
+[Alfa readiness findings](./TESTNET_READINESS_FAST_TRACK.md#hallazgos-de-implementación)
 
 ## Related docs
 

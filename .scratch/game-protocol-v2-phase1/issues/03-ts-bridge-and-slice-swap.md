@@ -16,7 +16,7 @@ Grill on `2026-05-13` surfaced two HIGH-risk concerns and one MED-risk concern i
 
 2. **`isWasmReady()` throw vs caller paths (HIGH)** — D4 mandates throw. Verified caller paths in `useChessBoardInteractions.ts` (UI click) and `useWireSync.ts:1124` (peer message) have no try/catch. Throw poisons wire-sync queue mid-match. Mitigation: coordinator-level entry gate + wire-sync try/catch. Workable but expands blast radius beyond the 1-line swap.
 
-3. **`as ChessReduceResult<P>` trust boundary (MED)** — bare cast across WASM→TS boundary; technically violates [hive-payload-canon](../../../.claude/projects/-root-projects-norse-mythos-card-game/memory/hive-payload-canon.md). Mitigation: discriminator check (5 LOC).
+3. **`as ChessReduceResult<P>` trust boundary (MED)** — bare cast across WASM→TS boundary; technically violates the runtime validation requirement for external payloads. Mitigation: discriminator check (5 LOC).
 
 Aggregate mitigation is ~15 LOC of shim work + entry-gate + wire-sync try/catch + extra acceptance criteria + manual smoke covering stamina/health post-roundtrip. **None of this is necessary for closed-beta threat model**:
 

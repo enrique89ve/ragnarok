@@ -2,11 +2,10 @@
 
 Status: audit draft, 2026-05-19.
 
-Current P2P activation is resolved by
-[`ADR 0007`](./adr/0007-p2p-gameplay-only-testnet.md): login may use Keychain
-before matchmaking, while `match_anchor`, `session_authorize`,
-`session_renewal`, `match_result` and every match-driven wallet prompt are
-disabled for the gameplay-only testnet.
+Current F1 activation follows [ADR 0007](./adr/0007-p2p-gameplay-only-testnet.md).
+Hive login and Quick Match Find may prompt Keychain. `session_authorize`
+reuses the delegated proofs. Hive match broadcasts, session renewal and
+ranked settlement remain deferred.
 
 This document maps the Hive operations Ragnarok needs, who should sign them,
 and whether they belong to the browser wallet or to the server/operator side.

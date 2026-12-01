@@ -4,13 +4,14 @@
 `MULTIPLAYER_P2P.md` (deleted 2026-05-03).
 
 > **Active testnet contract:** [ADR 0007](adr/0007-p2p-gameplay-only-testnet.md)
-> enables deterministic WebSocket phase checkpoints but disables P2P
-> `match_anchor`, `match_result` and economic settlement. Quick Match follows
-> `Find → Offer → Accept → Ready`: `Find` makes the one visible Posting
-> signature per player, delegating an ephemeral Ed25519 key to the matchmaking
-> server; `Accept` is local Ed25519 signing and never opens Keychain. No later
-> handshake, reconnect or result path may prompt Keychain. A completed match
-> shows and exports a local result only.
+> enables deterministic WebSocket phase checkpoints and F1 local replay
+> settlement. Hive `match_anchor` and `match_result` remain gated. Quick Match
+> follows `Find → Offer → Accept → Ready`. On F1, `Find` reuses the Hive web
+> session from login. When wallet invocation is enabled, `Find` obtains the
+> visible Posting delegation or reuses a valid one. `Accept` signs with the
+> ephemeral Ed25519 session key. Handshake and reconnect reuse the authorized
+> session.
+> The terminal result settles and exports locally.
 
 **Audience**: contributors writing or auditing P2P wire code, the transcript
 pipeline, or the matchmaking surface. Ranked settlement canon:
@@ -19,7 +20,8 @@ pipeline, or the matchmaking surface. Ranked settlement canon:
 Normative Quick Match invariants:
 
 ```text
-FIND = única firma Keychain de la partida
+F1 FIND = sesión Hive del login, sin Keychain
+F2 FIND = única firma Keychain de la partida
 ACCEPT = firma Ed25519 local (sin Keychain)
 BATTLE_START ⇒ A_AUTHORIZED ∧ B_AUTHORIZED ∧ P2P_READY
 P2P ∨ UNKNOWN_STATE ⇒ AI_DISABLED
@@ -36,8 +38,6 @@ integrity quarantine and both browsers stop gameplay.
 - `adr/0011-server-notarized-poker-turn-clock.md` — P2P Time Notary for the 60s poker window
 - `RAGNAROK_PROTOCOL_V1.md` — on-chain custom_json surface; ranked result follows ADR 0008;
   it is not submitted by the current testnet match flow.
-- `P2P_SECURITY_HARDENING.md` — five security invariants enforced over this
-  wire (still valid; folded into §6 below for context).
 - `P2P_MATCH_RESUME.md` — same-tab reconnect, hard-reload snapshot, observer
   rules. IndexedDB is a local cache, not match authority.
 - `P2P_TICKET_SECURITY_VALIDATION.md` — focused validation matrix for relay
@@ -47,6 +47,7 @@ integrity quarantine and both browsers stop gameplay.
   release gates for Alfa Testnet to Closed Testnet Beta.
 - `scripts/p2p-chaos-harness.mjs` — two-profile browser chaos release gate.
 - `shared/p2p-wire/chess.ts` — chess wire schema (canon for chess envelopes).
+- `shared/p2p-wire/gameCommandCoincidence.ts` — cards `game_command` field table and coincidence projection.
 
 **Conventions**:
 - File:line references point to the implementing code; if a reference becomes
@@ -390,12 +391,14 @@ in phases 0-2 before any gameplay action is sent.
    authority and establishes the reusable `/api/session` HTTP session. The
    client hydrates that HttpOnly session on reload, so returning to the app does
    not require a new login prompt.
-2. FIND creates a server challenge bound to the account, peer id, ruleset and
-   engine hashes. The client generates an ephemeral Ed25519 key and signs the
-   canonical delegation payload with Hive Posting exactly once. The signed
-   delegation is sent with `POST /api/matchmaking/queue`; the server verifies
-   the Hive signature, issues the reusable HTTP session when needed, and stores
-   the delegation with the queue entry. In shared-network runtime
+2. FIND does not open Keychain while wallet invocation is disabled. The
+   client sends `POST /api/matchmaking/queue` with the HttpOnly Hive web
+   session from LOGIN. When wallet invocation is enabled, FIND creates a
+   server challenge bound to the account, peer id, ruleset and engine hashes.
+   The client generates an ephemeral Ed25519 key and signs the canonical
+   delegation payload with Hive Posting exactly once. The signed delegation
+   is sent with the queue request; the server verifies the Hive signature and
+   stores the delegation with the queue entry. In shared-network runtime
    (`testnet`/`mainnet`) the server also requires the server-side starter
    ceremony receipt recorded through `/api/starter/claim` before enqueueing.
    The server returns a process-local `queueToken`; clients send it as
@@ -404,11 +407,8 @@ in phases 0-2 before any gameplay action is sent.
    The browser single-flights the complete Find operation, and the server
    keeps that intent idempotent for five minutes, returning the same queue
    token when the initial HTTP response is lost. The intent is bound to the
-   peer, account and delegation proof; reuse with a different identity is
-   rejected.
-   During rolling deployment, an already-authenticated legacy client may still
-   enqueue through its existing Hive web session; new clients use the signed
-   delegation path above.
+   peer, account and, when present, the delegation proof; reuse with a
+   different identity is rejected.
 3. The server runs `findBestEloMatch` (`matchmakingRoutes.ts:93`):
    - First pass: closest ELO within ±200 (expands to ±500 after 30s,
      anyone after 60s — see `matchmakingRoutes.ts:99-102`).
@@ -417,11 +417,11 @@ in phases 0-2 before any gameplay action is sent.
    The offer includes the shared `offerId`, `matchId`, both peer identities,
    nonce and expiry. No active room exists yet.
 4. Each player explicitly accepts their offer with `POST
-   /api/matchmaking/accept`. On shared network this is the only
-   match-specific local action: the player signs the canonical acceptance
-   payload with the ephemeral key authorized at FIND. The server verifies the
-   Ed25519 proof against the stored Hive delegation and reusable HTTP session,
-   then stores it idempotently.
+   /api/matchmaking/accept`. This stays local: the player signs with an
+   ephemeral Ed25519 key and Keychain does not open. On F1 the server checks
+   that the acceptance account matches the Hive web session. When wallet
+   invocation is enabled, the server verifies the Ed25519 proof against the
+   Hive delegation stored at FIND. The proof is stored idempotently.
    One acceptance returns `waiting_opponent`; two valid acceptances commit the
    match. A declined or expired offer creates no room.
 5. Only after bilateral acceptance does the server create the peer-specific
@@ -646,7 +646,7 @@ The relay whitelist (`server/routes/p2pRelay.ts:47-69`) MUST stay in sync.
 | `ping` / `pong` | both | both | Lower-level RTT probe |
 | `opponentDisconnected` | — | — | **Dropped.** Not a legal relay type. Departure is `__sys.close` only. |
 | `spectator_state` | host | host | Future / unused in beta |
-| `session_authorize` | peer→peer | both | Quick Match carries the already-verified `Accept` proof plus its Hive-signed ephemeral-key delegation. Both peers verify the delegation and local Ed25519 acceptance before BattleReady; it never opens another Keychain prompt. Direct challenges retain their existing session/ticket authorization path. |
+| `session_authorize` | peer→peer | both | Quick Match carries the already-verified `Accept` proof. F1 binds that proof to the Hive web session account. When wallet invocation is enabled, the message also carries the Hive-signed ephemeral-key delegation and both peers verify it with the local Ed25519 acceptance before BattleReady. It never opens another Keychain prompt. Direct challenges retain their existing session/ticket authorization path. |
 | `session_renewal` | peer→peer | both | **Future ADR 0004 settlement path**; disabled because current matches cannot request a reload Keychain signature |
 | `session_resumed` | peer→peer | both | **Future ADR 0004 settlement path**; not a current testnet release gate |
 | `state_sync_request` | peer→peer | both | Ask the **peer** for missing Cards `game_command` envelopes (`fromCommandSeq`) and transcript leaves (`fromTurn`) after reconnect or soft desync. The relay only fans the request out. The peer must have a contiguous retained command suffix or the session pauses. |
@@ -703,6 +703,39 @@ peer-authored `gameState` snapshot is never installed; a reconnect or soft
 desync requests the missing signed Cards command suffix first, then the signed
 transcript leaves. Divergence remains fail-closed when the suffix is missing,
 invalid, or does not produce the expected checkpoint.
+
+Command projection: both peers run `coincideGameCommand`
+(`shared/p2p-wire/gameCommandCoincidence.ts`, level 1) before creating a
+gameplay signature and again before verifying it. The projection runs twice
+and is kept only when the second pass matches the first. The client then
+rebuilds the typed command from those checked fields
+(`projectWireCommand` in `client/src/game/protocol/projectWireCommand.ts`)
+and signs or applies that object.
+
+The signature domain stays `ragnarok:p2p:game-command:v1`. The identify
+protocol stays at version 3. A command that already omits empty optionals
+keeps the same canonical bytes.
+
+Optional fields are absent when they have no value. `undefined` is not a
+wire value. `null`, `false`, and `0` stay. An unknown top-level key is
+rejected before the signature. This covers `play_card` (`targetId`,
+`targetType`, `insertionIndex`, `payWithBlood`), `use_hero_power`, and
+`norse_hero_power`. Poker actions omit an absent `hpCommitment` or `compact`
+in `buildPokerGameplayCommand`. Chess mine placement omits an absent
+`direction`.
+
+A send exception after that projection is classified by cause:
+
+| Cause | Quarantine reason |
+| --- | --- |
+| Canonical JSON rejected the value | `cards_command_canonical_rejected_<type>` |
+| Session key does not match the envelope | `cards_command_session_key_mismatch_<type>` |
+| Transport error named `P2pTransportError` | `cards_command_transport_rejected_<type>`, or `poker_action_transport_rejected` |
+| Any other send exception | `cards_command_send_failed_<type>`, or `poker_action_send_failed` |
+
+The transport messages `No committed gameplay transport` and
+`P2P control plane is not available` keep their text. Their error name is
+`P2pTransportError`.
 
 Implementation:
 - Local action plan: `planCardsLocalAction` in
@@ -1037,8 +1070,7 @@ through `client/src/data/blockchain/playerIdentity.ts`:
 against the local user's `getNFTBridge().getUsername()`
 (`useWireSync.ts:1039-1054`).
 
-**Hardening invariants** (all from `P2P_SECURITY_HARDENING.md`, still in
-effect):
+**Hardening invariants**
 1. `matchId` binds every action envelope to a specific match — replays
    across matches are rejected.
 2. Cards, Chess, and Poker integrity use a pre-state hash plus an Ed25519
@@ -1175,6 +1207,9 @@ the `tc` CID; the chain only carries enough to verify integrity.
 | Transcript root mismatch at future result replay | Opponent local root check | Reject the terminal receipt; ranked result is not broadcast |
 | Result signature deferred | Future winner review/sign flow | Result NOT broadcast; no loser countersign is requested |
 | Chess piece-not-found mid-move | Receive handler `piece_not_found_*` | `recordSessionEvent('chess_command_rejected', { cause })`; freeze (no auto-recovery — see §10 OPEN-3) |
+| Cards command projection rejected | `coincideGameCommand` / `projectWireCommand` before sign or verify | Quarantine with `cards_command_coincidence_<reason>` locally, or `remote_command_coincidence_<reason>` on the peer. The command is not applied. |
+| Cards or poker send exception | `classifyGameplaySendFailure` | Quarantine with `canonical_rejected`, `session_key_mismatch`, `transport_rejected`, or `send_failed`, using the prefixes in Cards command projection. |
+| Applied receipt missing while connected | `P2P_ACTION_APPLIED_WAIT_TIMEOUT_MS` (8s) in `shared/p2p-wire/delivery.ts` | Quarantine `cards_action_applied_timeout`, `poker_action_gate_timeout`, or `remote_action_envelope_timeout`. |
 
 Slash evidence broadcasting is implemented by `submitSlashEvidence`
 (`client/src/data/blockchain/slashEvidence.ts`), but P2P runtime paths must not
@@ -1348,6 +1383,7 @@ gate; it does not replace the checkpoint and never requests Keychain.
 | **matchSeed** | `SHA256(sortedSalts)`, derived in seed_reveal. The root of all per-match randomness. |
 | **myCanonicalSide** | The local viewer's canonical side, derived from `matchSeed` parity XOR `isHost`. |
 | **prevStateHash** | Pre-apply state hash carried in the cards envelope; hashed in the canonical player frame (`myCanonicalSide === 'player'`). Protects against fast-double-click race and cross-peer divergence. |
+| **command projection** | Level-1 field table in `gameCommandCoincidence.ts`. Both peers drop empty optionals, reject unknown keys, and sign the rebuilt command. `undefined` is not on the wire. |
 | **cards_deck** | Deck half of the Phase-2 immutable deck+claims snapshot. In shared-network it feeds `initGameFromHandshake` only after identity, binding, IndexedDB, and server approval. |
 | **proposalId** | Historical identifier for the obsolete `result_propose`/`result_countersign` handshake; not part of the current winner-posted result path. |
 | **transcript** | The ordered list of `GameMove` records hashed at match end into a Merkle tree. |

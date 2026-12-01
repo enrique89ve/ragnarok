@@ -132,5 +132,5 @@ Anything outside this enum is either a bug or a missing ADR.
 - [docs/SET_AXIS.md](./SET_AXIS.md) — card category axis (orthogonal to this)
 - [docs/RAGNAROK_PROTOCOL_V1.md](./RAGNAROK_PROTOCOL_V1.md) — protocol canon
 - [docs/adr/0001-eitr-v1-canonical.md](./adr/0001-eitr-v1-canonical.md) — Eitr design rationale
-- [docs/BETA_TESTNET_SCOPE.md](./BETA_TESTNET_SCOPE.md) — beta scope (Playable Beta Flow gates)
+- [Testnet phases](./TESTNET_PHASES.md) — local and Hive authority
 - [docs/DUAT_AIRDROP_DESIGN.md](./DUAT_AIRDROP_DESIGN.md) — DUAT external snapshot

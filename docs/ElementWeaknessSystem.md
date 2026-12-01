@@ -61,24 +61,7 @@ Armor is a damage buffer:
 
 ## Element Assignments
 
-### By Chess Piece Type
-
-| Piece  | Player Element | Opponent Element |
-|--------|---------------|------------------|
-| King   | Holy          | Shadow           |
-| Queen  | Fire          | Water            |
-| Rook   | Earth         | Wind             |
-| Bishop | Wind          | Earth            |
-| Knight | Water         | Fire             |
-| Pawn   | Neutral       | Neutral          |
-
-This creates asymmetric matchups where:
-- Player Queen (Fire) is strong vs Opponent Bishop (Earth) → Fire beats Earth (+2/+2)
-- Opponent Queen (Water) is strong vs Player Queen (Fire) → Water beats Fire (+2/+2)
-- Player Rook (Earth) is strong vs Opponent Rook (Wind) → Earth beats Wind (+2/+2)
-- Player Knight (Water) is strong vs Opponent Knight (Fire) → Water beats Fire (+2/+2)
-- Player King (Holy) is strong vs Opponent King (Shadow) → Holy beats Shadow (+2/+2)
-- No advantage when elements don't match the weakness cycle
+A chess piece carries the element of its hero. `buildPetDataFromChessPiece` copies `piece.element` into the poker pet. Pawns and heroes without an element stay `neutral`. Advantage is evaluated from those two pet elements, not from a fixed piece-type table.
 
 ## Visual Indicators
 

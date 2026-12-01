@@ -8,7 +8,7 @@ A strategic card game combining a 7×5 chess board, Texas Hold’em combat, and 
 
 ## Status
 
-**Phase 1: Gameplay Validation** (`local-gameplay-v1`). Progression uses local replay and IndexedDB. P2P is gameplay-only; Hive settlement, marketplace, packs, NFTLox writes, and official ranking remain gated.
+**Alfa Testnet, Phase 1** (`local-gameplay-v1`). Single, campaign and P2P share the chess and poker match flow. Campaign, daily quests and P2P progression use local replay and IndexedDB. Hive gameplay settlement, marketplace, packs, NFTLox writes and official ranking remain gated.
 
 See the [readiness plan](docs/TESTNET_READINESS_FAST_TRACK.md) for release gates and pending validation.
 
@@ -52,8 +52,12 @@ Progress is stored in the browser and does not transfer with the repository. Reb
 | `pnpm run check` | TypeScript validation |
 | `pnpm run lint` | ESLint |
 | `pnpm run test` | Vitest suite |
-| `pnpm run build` | Build frontend and server after compiling WASM |
+| `pnpm run build` | Build frontend and server using the existing WASM artifacts |
+| `pnpm run build:alfa-testnet` | Compile WASM and build the Alfa frontend and server |
 | `pnpm run start` | Serve the production build |
+
+Generate the optional bundle report with `ANALYZE_BUNDLE=1 pnpm run build`.
+The report is written to `dist/bundle-stats.html`.
 
 Configure shared test environments through the [testnet runbook](docs/TESTNET_RUNBOOK.md). Guest Single is available in local development.
 

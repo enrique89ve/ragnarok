@@ -173,7 +173,7 @@ describe('Phase 1 smoke: bit-identical chess turns cross-peer', () => {
 
 ## Test files allowlist note
 
-Per [test-files-allowlist memoria](../../../.claude/projects/-root-projects-norse-mythos-card-game/memory/test-files-allowlist.md): explicitly add `!client/src/game/protocol/phase1.smoke.test.ts` to `.gitignore`'s allowlist OR `git add` the file — same pattern Phase 0 used for `phase0.smoke.test.ts`.
+Per the original phase planning convention: explicitly add `!client/src/game/protocol/phase1.smoke.test.ts` to `.gitignore`'s allowlist OR `git add` the file — same pattern Phase 0 used for `phase0.smoke.test.ts`.
 
 ## Non-goals (for this issue)
 

@@ -18,3 +18,15 @@ El protocolo compartido prepara las escrituras de Forja. El indexador aplica el 
 `VITE_RAGNAROK_LEGACY_CAMPAIGN_RESULT_LAST_BLOCK` delimita el último bloque histórico admisible. El valor debe corresponder a un bloque irreversible acordado y coincidir en el servidor y el cliente. Sin valor, el historial admisible de campañas v1 está vacío. El corte forma parte de la huella de F2 y F3, y selecciona la base reproducible del navegador. Los snapshots del servidor con otra huella requieren reconstrucción desde el historial aplicable.
 
 Antes de emitir Eitr de campaña con valor canjeable faltan el replay independiente de una victoria completa, una política versionada de emisión con clave única por cuenta, misión y temporada, y la prueba del corte con datos de la red correspondiente. La Forja necesita además paridad del catálogo entre ambos reproductores y un corte para conectar el finalizador por vencimiento al indexador. El piloto F1 usa sus propias vistas previas.
+
+## Piloto y propuesta de finales
+
+El piloto F1 acredita 40 Eitr en la primera victoria local de `norse-9` por
+cuenta y temporada. Campaign Forge ofrece una carta común de demostración.
+La temporada y el epoch aíslan los registros del piloto.
+
+El estudio proponía 40 Eitr en Norse, Greek, Egyptian y Celtic, 60 en Eastern
+y 100 en Twilight. Son 320 por cuenta/temporada y un presupuesto de estudio
+de 16 millones por temporada. Los montos, el cupo de Forja y la política de
+emisión requieren aprobación y replay independiente. La dificultad no
+multiplicaba el premio en esa propuesta.

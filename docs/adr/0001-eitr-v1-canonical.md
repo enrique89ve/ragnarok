@@ -173,7 +173,7 @@ These are explicitly out of scope for v1 and **must not appear** in the protocol
 
 ### Doc surface changes
 
-See [.scratch/eitr-v1/issues/01-eitr-doc-cleanup.md](../../.scratch/eitr-v1/issues/01-eitr-doc-cleanup.md) for the full diff list. Summary:
+The original diff list was recorded in the local Eitr v1 issue tracker. The protocol changes are summarized below.
 
 - [RAGNAROK_PROTOCOL_V1.md §13](../RAGNAROK_PROTOCOL_V1.md#L641) replaced with canonical specification.
 - [RAGNAROK_PROTOCOL_V1.md §14](../RAGNAROK_PROTOCOL_V1.md#L645) non-goals updated.

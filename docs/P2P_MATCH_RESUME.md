@@ -3,12 +3,12 @@
 Canon for tab reload, short disconnect, and local snapshot recovery.
 Gameplay authority stays on the two peers. The relay is an observer.
 
-## Not this
+## Related behavior
 
 `?ragnarokReload=` is a one-shot chunk cache-bust. HashRouter never reads it.
 `bootstrap()` strips it. It is not a match session.
 
-Single-player `/#/game/single` does not resume a half-finished practice match.
+Single at `/#/game/single` starts a new match after reload.
 
 ## Two recoveries
 

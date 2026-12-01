@@ -442,6 +442,11 @@ These are dependency-free and unit-testable. Keep them in `combat/modules/`. No 
 
 ## 7. CSS architecture
 
+The live selectors and imports are under
+[`client/src/game/combat/`](../client/src/game/combat/). Use this contract
+and the component source for layout and phase checks.
+
+
 **Current**: `poker/styles/poker.css` is the only arena CSS entry. Geometry is authored in `pokerViewportLayout.ts`. Visual leaves live under `combat/styles/`.
 
 **Cascade order** (per `poker/styles/poker.css`):

@@ -1,11 +1,10 @@
 # Campaign Protocol V1
 
-Campaign progress is derived from Hive `custom_json` operations, not from
-client-local `completedMissions`. The public server read model is a convenience
-surface: any compatible indexer should be able to derive the same state from
-chain ops, the campaign registry hash, and deterministic replay.
-The current server indexer selection and validation contract lives in
-[`HIVE_INDEXER_CONTRACT.md`](./HIVE_INDEXER_CONTRACT.md).
+F1 campaign progress and eligible first-clear RUNE settle through local
+replay and IndexedDB. This document describes the separate historical Hive
+V1 envelope. An indexer derives the public read model from irreversible
+operations, registry version and replay rules.
+[Phase authority](./TESTNET_PHASES.md) · [Indexer contract](./HIVE_INDEXER_CONTRACT.md)
 
 ## Operation
 
@@ -77,9 +76,8 @@ result to a specific local run draft.
 
 ## V1 State
 
-The testnet server persists derived campaign state in the runtime-specific
-chain-state file, for example `data/chain-state.alfa-testnet.json`, through the
-existing `StateAdapter` path:
+Historical V1 Hive replay persists derived campaign state through
+`StateAdapter` into the runtime's index projection:
 
 - `campaignNonces`
 - `campaignSubmissions`
@@ -134,10 +132,9 @@ later mission ordinal is narrative-only (0 RUNE). Chapter mission counts are
 narrative; only the first six ordinals across all chapters participate in the
 campaign economy.
 
-Alfa local campaign replay credits first-clear RUNE only. Campaign victories do
-not award Match XP or Card XP; only eligible PvP matches feed those channels.
-Mainnet finale RUNE, Eitr, and forge policy are documented in
-[`README_EITR_FINALES.md`](./README_EITR_FINALES.md).
+Alfa campaign settles eligible first-clear RUNE and the local `norse-9`
+Eitr pilot. Match XP and CardXP come from eligible PvP.
+[Campaign and Forge integrity](./CAMPAIGN_ECONOMIC_INTEGRITY.md)
 
 ## Registry
 

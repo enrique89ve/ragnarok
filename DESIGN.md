@@ -5,7 +5,7 @@
 - **What this is:** Hive-anchored card battler with chess movement and
   Texas Hold'em poker combat where HP is the betting currency.
 - **Who it is for:** Players who understand collectible card games, strategy
-  board tactics, wallet-gated testnet play, and mythic fantasy presentation.
+  board tactics, shared testnet multiplayer, and mythic fantasy presentation.
 - **Current product phase:** Phase 1 Gameplay Validation, full local mechanics,
   resettable replay value.
 - **Phase boundary:** F1 gameplay validation uses local replay; marketplace,
@@ -143,15 +143,12 @@ reinforce state, but text/value state must remain stable and readable.
   states.
 - Verify poker visually at 1366x768, 1920x1080, ultrawide, and mobile landscape.
 
-## Current P0 Design Work
+## Alfa visual verification
 
-1. Make poker board hierarchy obvious.
-2. Add visible context for action buttons and HP costs.
-3. Reconcile duplicate pot/risk displays. Done: `GameHUD` is the only turn/phase/stakes rail; `WagerInfoPanel` and `TurnBanner` are unmounted.
-4. Constrain `WagerInfoPanel` height across phases. Superseded by unmounting the panel.
-5. Keep P2P turn/reconnect/error state visible during poker.
-6. Remove unnamed layout offsets only after visual smoke confirms replacements.
-7. Delete dead poker components only after grep and runtime smoke.
+Read the [Alfa release checks](docs/TESTNET_READINESS_FAST_TRACK.md) for the
+visual smoke. `GameHUD` owns the turn, phase and stakes rail. The
+[poker arena contract](docs/POKER_ARENA_UI.md) describes the active hierarchy,
+action affordances and feedback.
 
 ## Decisions Log
 

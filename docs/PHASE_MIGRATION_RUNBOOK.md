@@ -23,6 +23,13 @@ evidence. A changed phase must use a new reset epoch. A process restart with the
 fingerprint is not a migration: do not rotate `VITE_RAGNAROK_RESET_EPOCH` /
 `RAGNAROK_RESET_EPOCH` unless you intend to isolate a new namespace.
 
+The F2 historical pack/market cutoff and the F3 ranked RUNE activation block
+also participate in the replay fingerprint. When changing one within its
+phase, preserve the prior JSON and build a fresh projection at a separate
+path from irreversible history. The phase migration planner handles
+cross-phase migrations. The browser uses a separate replay cache for the
+revised policy.
+
 ## 2. Back up
 
 ```sh

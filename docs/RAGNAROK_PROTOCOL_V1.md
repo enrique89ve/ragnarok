@@ -7,8 +7,8 @@
 > **Runtime activation note:** this file defines the Hive protocol contract,
 > not which operations the current client is allowed to emit. Under
 > [ADR 0007](./adr/0007-p2p-gameplay-only-testnet.md), current P2P testnet
-> matches do not sign or broadcast `match_anchor`/`match_result` and produce no
-> P2P economic settlement. Ranked `match_result` shape and authority follow
+> matches settle through local replay in F1. Hive `match_anchor` and
+> `match_result` remain gated. Ranked result shape and authority follow
 > [ADR 0008](./adr/0008-winner-posted-match-result.md) (winner posts; replay
 > validates; loser does not countersign).
 

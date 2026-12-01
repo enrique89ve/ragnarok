@@ -15,6 +15,8 @@ Allowed public values:
 - `VITE_RAGNAROK_RESET_EPOCH`
 - `VITE_SEASON_START`
 - `VITE_RAGNAROK_INDEX_START_BLOCK`
+- `VITE_RAGNAROK_LEGACY_PACK_MARKET_LAST_BLOCK`
+- `VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK`
 - `VITE_RAGNAROK_ADMIN_ACCOUNT`
 - `VITE_RAGNAROK_ADMIN_OPERATOR_ACCOUNT`
 - `VITE_RAGNAROK_GENESIS_ACCOUNT`
@@ -27,9 +29,9 @@ Allowed public values:
 - `VITE_EXTERNAL_URL_BASE`
 - `VITE_API_URL`, only when it is a public URL without credentials
 
-`VITE_NFTLOX_PROTOCOL_ID` is public but phase-gated. Do not set it for Alfa
-unless the NFTLoX collection flow is being tested intentionally; Closed Beta
-requires it only after collection proof exists.
+`VITE_NFTLOX_PROTOCOL_ID` is public. Leave it unset in the F1 Alfa and F2
+Closed Beta launch profiles. NFTLox writes and collection proof belong to
+the F3 activation track.
 
 `VITE_DATA_LAYER_MODE` and `VITE_BLOCKCHAIN_PACKAGING` are mock/debug
 overrides. Do not put them in launch env files. They live in
@@ -107,9 +109,7 @@ the season start date used by UI/economy displays and the first Hive block where
 that phase's Ragnarok protocol id can appear.
 
 `RAGNAROK_SEASON_START` is not secret. It is the server-side mirror of
-`VITE_SEASON_START` for split deployments and operator runtimes. Keep the two
-equal unless a deployment explicitly documents why browser diagnostics and
-server replay use different phase boundaries.
+`VITE_SEASON_START` for split deployments and operator runtimes. Keep the two equal for a shared runtime.
 
 `RAGNAROK_INDEX_START_BLOCK` is not secret. It is the server-side mirror of
 `VITE_RAGNAROK_INDEX_START_BLOCK` and acts as the operational bootstrap cursor
@@ -133,7 +133,7 @@ fingerprint stable: `VITE_NETWORK_STAGE`, `VITE_RAGNAROK_PROTOCOL_ID`,
 | Preventive seam | What it blocks |
 |---|---|
 | `pnpm run verify:runtime-env` / `verify:alfa-runtime-env` | Boot with a missing or mismatched fingerprint |
-| Docker `CMD` runs the Alfa verifier before `dist/index.js` | Image start without the baked epoch/protocol/P2P secret |
+| Docker startup validates the selected runtime and checks `/version.json.runtimeProfile` | Starting Node/indexer with a profile that differs from the compiled browser |
 | `RAGNAROK_RESET_EPOCH` must match `VITE_RAGNAROK_RESET_EPOCH` on Alfa and Closed Beta | Browser IndexedDB namespace vs server JSON namespace split |
 | Chain-state `runtimeFingerprint` | Loading a JSON volume from another epoch; `fingerprint_mismatch` throws before Maps mutate |
 | IndexedDB / localStorage keys include stage + epoch + protocol | Old tester progress bleeding into a new epoch |

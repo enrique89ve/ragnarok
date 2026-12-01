@@ -1,4 +1,4 @@
-# P2P Winner Arbiter - Closed Beta Readiness Spec
+# P2P Winner Arbiter — future ranked settlement
 
 **Canon:** ranked settlement is
 [`ADR 0008`](./adr/0008-winner-posted-match-result.md) (winner-posted
@@ -14,9 +14,8 @@ current gameplay-only P2P testnet defined by
 
 Required before any later activation of ranked P2P RUNE, ELO, Season Score,
 CardXP or Hive `match_result` broadcast.
-Until this lands, P2P game-over may show QA local reward feedback only in a QA
-full-catalog reset epoch; it must not broadcast `match_result` or credit
-`p2p_ranked` RUNE.
+F1 game-over settles through local replay. This spec governs Hive result
+application and canonical ranked rewards. [Phase authority](./TESTNET_PHASES.md)
 
 ## Scope
 
@@ -27,8 +26,8 @@ It applies only to the P2P ranked/full NFT settlement path:
 
 - `campaign_result` remains the campaign RUNE path.
 - local AI and casual matches remain non-ranked.
-- QA full-catalog P2P may display local reward feedback, but it is never NFT
-  custody, CardXP, Season Score, ELO, or RUNE ledger evidence.
+- QA full-catalog access supports F1 local play. Its claims do not establish
+  NFT custody or eligibility for ranked Hive settlement.
 - result-only evidence remains rejected.
 
 ## Required Inputs

@@ -28,14 +28,15 @@ settlement in F1.
 The current Alfa/closed testnet P2P track is **gameplay-only**:
 
 - Both peers run the deterministic chess and poker mechanics.
-- The WebSocket relay notarizes only deterministic phase boundaries as defined
-  by [ADR 0005](./0005-server-notarized-phase-checkpoints.md).
+- The server notarizes deterministic phase boundaries and poker deadlines.
+  [Phase checkpoints](./0005-server-notarized-phase-checkpoints.md) ·
+  [Time Notary](./0011-server-notarized-poker-turn-clock.md)
 - No P2P `match_anchor` or `match_result` is signed or broadcast to Hive.
-- Quick Match follows `Offer → Accept → Ready`: queue/search is unsigned and
-  reuses the HTTP login session; `Accept` is the single visible match-specific
-  Posting signature per player. The resulting proof is reused by
-  `session_authorize`. No further Keychain prompt is allowed during the match,
-  on reload/reconnect, or after `game_over`.
+- Quick Match follows `Find → Offer → Accept → Ready`. The visible Posting
+  signature delegates an ephemeral key at `Find` when no valid delegation
+  is cached. That key signs `Accept`. `session_authorize` reuses the proofs.
+  Match play, reconnect, reload handling and `game_over` proceed without
+  additional Keychain prompts.
 - F1 does not settle RUNE, ELO, Season Score, CardXP or `level_up` on Hive.
   Local replay/IndexedDB does persist those complete projections plus local
   anchor/result evidence; none is NFTLoX ownership or official ranking.

@@ -14,7 +14,7 @@ Port the geometry-only chess reducer to AssemblyScript. The AS twin must be a st
 
 ## Why
 
-Per ADR 0004 §Decision.5 Phase 1, chess turns must become bit-identical cross-peer. The TS reducer in `shared/protocol-core/chess/reducer.ts` is pure and deterministic *in TypeScript*, but two peers running it under different V8 builds, Map iteration orders, or Number precisions can drift (per [wasm-engine-stub memoria](../../../.claude/projects/-root-projects-norse-mythos-card-game/memory/wasm-engine-stub.md)). AssemblyScript's `i32`/`i64` typing + spec-defined Map iteration eliminates the drift class entirely.
+Per ADR 0004 §Decision.5 Phase 1, chess turns must become bit-identical cross-peer. The TS reducer in `shared/protocol-core/chess/reducer.ts` is pure and deterministic *in TypeScript*, but two peers running it under different V8 builds, Map iteration orders, or Number precisions can drift (per the original WASM boundary design in ADR 0004). AssemblyScript's `i32`/`i64` typing + spec-defined Map iteration eliminates the drift class entirely.
 
 Per D1, scope is **geometry only** — pieces, currentTurn, gameStatus, moveCount, inCheck. Stamina + mines + health stay TS hooks around the WASM call (see D8 invariant).
 

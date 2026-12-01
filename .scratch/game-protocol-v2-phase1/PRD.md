@@ -1,5 +1,9 @@
 # PRD — Game protocol v2 Phase 1 (chess engine → `assembly/chess/`)
 
+> Engine migration planning record. Phase labels here belong to the engine
+> workstream. The [release plan](../../docs/TESTNET_READINESS_FAST_TRACK.md)
+> defines the current Alfa gate. [Current chess authority](../../docs/adr/0004-game-protocol-deterministic-engine.md#5-phasing)
+
 **Status**: **Pivoted to Phase 1-lite on 2026-05-13** — see [D12](./DECISIONS.md#d12--phase-1-lite-defer-runtime-flip-until-post-closed-beta). The runtime flip (original Phase 1) is deferred to **Phase 1.5 post-closed-beta**. Issues 01 + 02 (AS port + WASM surface) shipped; issue 03 (runtime flip) deferred; issues 04 + 05 + 06 + 07 reframed to validate the TS reducer path while the AS twin sits dormant. This PRD's "Goal", "Architecture", and acceptance criteria below describe the **original Phase 1 mission** and remain the Phase 1.5 implementation reference.
 **Owner**: enrique
 **Decision**: [docs/adr/0004-game-protocol-deterministic-engine.md §Decision.5 Phase 1-lite + Phase 1.5](../../docs/adr/0004-game-protocol-deterministic-engine.md#5-phasing)
@@ -15,7 +19,7 @@ Port the chess engine — the geometry-only surface of [`shared/protocol-core/ch
 
 ## Why now
 
-Phase 0 closed the protocol-layer trust gap (signed transcripts, session_renewal, server pending queue, smoke gate green per `npm run smoke:phase0`). The remaining false-positive-slash risk is the engine layer: two peers mutating chess state via a TS reducer can produce different snapshot hashes from the same intent. Per ADR 0004 §Context and [wasm-engine-stub memoria](../../.claude/projects/-root-projects-norse-mythos-card-game/memory/wasm-engine-stub.md), the current WASM module is a hash oracle, not the engine. Phase 1 flips that for chess.
+Phase 0 closed the protocol-layer trust gap (signed transcripts, session_renewal, server pending queue, smoke gate green per `npm run smoke:phase0`). The remaining false-positive-slash risk is the engine layer: two peers mutating chess state via a TS reducer can produce different snapshot hashes from the same intent. Per ADR 0004 §Context and the original WASM boundary design in ADR 0004, the current WASM module is a hash oracle, not the engine. Phase 1 flips that for chess.
 
 Why chess first (not cards):
 - Smaller surface (~400 LOC vs 13+ reachable card-engine stubs per ADR §Code-level).
@@ -112,7 +116,7 @@ CI gate ............... pr-time, fails the build          →    .github/workflo
 6. `npm run smoke:phase0` still exits 0 (Phase 0 regression gate, must stay green).
 7. `npm run audit:determinism` exits 0. Scope 1 verifies `assembly/**` (including the new `assembly/chess/`) honors the AS rules. Scope 2 verifies `client/src/game/stores/combat/chess*Slice.ts` is free of Math.random / Date.now / performance.now / crypto.getRandomValues.
 8. `.github/workflows/ci.yml` exists and runs on every PR. Job is green for the merge commit of every Phase 1 issue.
-9. `npm run check`, `npm run lint`, `npm run lint:css` pass with no new errors. No new `as` casts on the WASM boundary — JSON output is `unknown` + zod validation (or equivalent) per [hive-payload-canon memoria](../../.claude/projects/-root-projects-norse-mythos-card-game/memory/hive-payload-canon.md).
+9. `npm run check`, `npm run lint`, `npm run lint:css` pass with no new errors. No new `as` casts on the WASM boundary — JSON output is `unknown` + zod validation (or equivalent) per the runtime validation requirement for external payloads.
 10. **Disciplina determinismo**: the AS port adds no new `f32` / `f64` declaration, no new `Math.*` call outside the whitelist, no `Date.now`, no `performance.now`. Phase 0's 7/7 audit stays green; Phase 1 extends it to "7/7 AS + N/N chess-hook" green.
 
 ## Implementation issues
@@ -154,7 +158,7 @@ This PRD intentionally mirrors [.scratch/game-protocol-v2/PRD.md](../game-protoc
 - ADR-first canon; PRD points to ADR for full rationale.
 - Issues sized for AFK execution with explicit dependency ordering.
 
-See [feedback_mirror_of_rune_pattern memoria](../../.claude/projects/-root-projects-norse-mythos-card-game/memory/feedback_mirror_of_rune_pattern.md) for the established convention.
+See the equivalent TypeScript contract and mirrored implementation for the established convention.
 
 ## Comments
 

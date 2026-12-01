@@ -1,5 +1,9 @@
 # DECISIONS — Game protocol v2 Phase 1 (chess engine → `assembly/chess/`)
 
+> Engine migration planning record. Phase labels here belong to the engine
+> workstream. The [release plan](../../docs/TESTNET_READINESS_FAST_TRACK.md)
+> defines the current Alfa gate. [Current chess authority](../../docs/adr/0004-game-protocol-deterministic-engine.md#5-phasing)
+
 **Status**: Open grill (in progress 2026-05-13)
 **Owner**: enrique
 **Decision parent**: [ADR 0004 §Decision.5](../../docs/adr/0004-game-protocol-deterministic-engine.md#5-phasing)

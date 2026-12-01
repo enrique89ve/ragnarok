@@ -20,7 +20,7 @@ Close out Phase 1: update CONTEXT.md with the glossary terms that surfaced; cros
 
 ## Why
 
-Phase 0's discipline (per [project_game_protocol_v2_adr0004 memoria](../../../.claude/projects/-root-projects-norse-mythos-card-game/memory/project_game_protocol_v2_adr0004.md)) was: PRD up front, DECISIONS resolved before code, RETRO at the end. Phase 1 follows the same shape. The RETRO captures what was learned in the AS port + what defines "done" for Phase 2 onboarding.
+Phase 0's discipline (per [ADR 0004](../../../docs/adr/0004-game-protocol-deterministic-engine.md)) was: PRD up front, DECISIONS resolved before code, RETRO at the end. Phase 1 follows the same shape. The RETRO captures what was learned in the AS port + what defines "done" for Phase 2 onboarding.
 
 ## Files to touch
 

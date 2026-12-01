@@ -180,4 +180,4 @@ test(protocol): ADR 0004 issue 04 — chess parity fixtures + three-way assertio
 
 ## Test files allowlist note
 
-Per [test-files-allowlist memoria](../../../.claude/projects/-root-projects-norse-mythos-card-game/memory/test-files-allowlist.md): `.gitignore` excludes `*.test.ts` globally. Add an explicit `!shared/protocol-core/chess/parity.test.ts` line OR `git add` the new test file explicitly to avoid silent skip.
+Per the original phase planning convention: `.gitignore` excludes `*.test.ts` globally. Add an explicit `!shared/protocol-core/chess/parity.test.ts` line OR `git add` the new test file explicitly to avoid silent skip.

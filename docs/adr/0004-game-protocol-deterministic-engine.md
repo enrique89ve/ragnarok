@@ -136,10 +136,16 @@ engine to WASM second (Phases 1–2). ADR 0007 now defers Phase 0 settlement
 activation until after the gameplay-only testnet track. The full WASM migration
 is **not required** to test the current P2P gameplay model.
 
+The current runtime uses [the TypeScript reducer](../../shared/protocol-core/chess/reducer.ts).
+The AssemblyScript chess surface is built and exposed, and its runtime flip
+remains deferred. The promotion plan below names `smoke:phase1` and a
+standalone parity suite. Those gates still need materialization in this checkout.
+[Current release checks](../TESTNET_READINESS_FAST_TRACK.md)
+
 | Phase | Scope | Engine | Test gate before next |
 |---|---|---|---|
 | **0** | Transport + crypto + protocol (NO engine changes). Build ephemeral session keys (WebCrypto Ed25519 non-extractable), per-action signed transcript, Merkle root tracker, server pending queue + witness sig, slash window logic, session_renewal flow, action log persistence in IndexedDB. Extend `match_anchor` to carry `engineHash` + `cardRegistryHash`. | TS gameStore (unchanged) | P2P protocol smoke: signed actions flow end-to-end, false-positive slash measurable, session_renewal works on reload |
-| **1-lite** | Chess engine ported to `assembly/chess/` and exposed via `wasmInterface`, **but the runtime authority remains the TS reducer** for closed beta (`shared/protocol-core/chess/reducer.ts`). Parity tests (TS↔AS), determinism audit, CI gate, and TS-driven smoke ship. Runtime flip deferred to Phase 1.5 — see [.scratch/game-protocol-v2-phase1/DECISIONS.md D12](../../.scratch/game-protocol-v2-phase1/DECISIONS.md#d12--phase-1-lite-defer-runtime-flip-until-post-closed-beta). | TS (chess + cards/poker), with WASM chess binary ready and verified | `smoke:phase1` (TS reducer, 2-peer determinism) + `audit:determinism` + `parity.test.ts` (TS↔AS three-way equality) all green |
+| **1-lite** | Chess engine ported to `assembly/chess/` and exposed via `wasmInterface`, **but the runtime authority remains the TS reducer** for closed beta (`shared/protocol-core/chess/reducer.ts`). The promotion plan calls for TS↔AS parity, determinism audit, CI and TS-driven smoke. Runtime flip deferred to Phase 1.5 — see [.scratch/game-protocol-v2-phase1/DECISIONS.md D12](../../.scratch/game-protocol-v2-phase1/DECISIONS.md#d12--phase-1-lite-defer-runtime-flip-until-post-closed-beta). | TS (chess + cards/poker), with the WASM chess surface available | `smoke:phase1` (TS reducer, 2-peer determinism) + `audit:determinism` + `parity.test.ts` (TS↔AS three-way equality) all green |
 | **1.5** (post-closed-beta) | Flip chess runtime authority from TS to WASM via `client/src/game/engine/chessReducer.ts` shim. Resolves the three grill concerns captured in D12 (rich-field re-merge in shim, entry-gate `isWasmReady` assertion, discriminator check on parse). | WASM (chess) + TS (cards/poker) | Chess turns bit-identical cross-peer in real matches; no stamina/health regression post-roundtrip |
 | **2** | Cards + poker complete in `assembly/engine/`. ~13 reachable stubs → IMPLEMENTED. Bridge TS↔WASM unifies. | WASM (all) + TS (UI shell only) | False-positive slash rate drops to ~zero |
 | **3** | Protocol id split: `match_anchor` / `match_result` / `queue_*` / `slash_evidence` move to `ragnarok-match`. Server indexer routes by protocol id. `chainState.ts` splits into `economyState.ts` + `matchState.ts`. | — | Pre-mainnet only |

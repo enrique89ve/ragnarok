@@ -12,9 +12,8 @@
    - [King Divine Command System](#king-divine-command-system)
 6. [Poker Combat System](#poker-combat-system)
    - [Poker Spells](#poker-spells)
-7. [Standard Match Rules](#standard-match-rules) (historical, not Alfa)
-8. [Keywords & Abilities](#keywords--abilities)
-9. [Norse Mechanics](#norse-mechanics)
+7. [Keywords & Abilities](#keywords--abilities)
+8. [Norse Mechanics](#norse-mechanics)
    - [Blood Price](#blood-price)
    - [Einherjar](#einherjar)
    - [Prophecy](#prophecy)
@@ -24,11 +23,11 @@
    - [Pet Evolution System](#pet-evolution-system)
    - [Submerge](#submerge)
    - [Coil](#coil)
-10. [Status Effects](#status-effects)
-11. [Element System](#element-system)
-12. [Deck Building](#deck-building)
-13. [Treasury & Governance](#treasury--governance)
-14. [Glossary](#glossary)
+9. [Status Effects](#status-effects)
+10. [Element System](#element-system)
+11. [Deck Building](#deck-building)
+12. [Treasury & Governance](#treasury--governance)
+13. [Glossary](#glossary)
 
 ---
 
@@ -67,11 +66,11 @@ Home → Warband (single) → /#/game/single → Chess → Poker on capture → 
 ### Campaign Mode
 
 Scripted single-player missions grouped into faction chapters (Norse,
-Twilight, Greek, Egyptian, Celtic, Eastern). Each victory broadcasts a
-single `rp_campaign_result` op which writes verified campaign progress
-and credits any first-clear RUNE in the same chain apply step.
-Campaign victories do **not** award Match XP or Card XP in Alfa; only eligible
-PvP matches feed those progression channels.
+Twilight, Greek, Egyptian, Celtic, Eastern). In Alfa, a victory persists
+campaign progress through local replay and credits eligible first-clear RUNE
+in the same settlement. Campaign pays zero Match XP and CardXP. Eligible PvP
+matches feed those progression channels.
+[Campaign protocol](./CAMPAIGN_PROTOCOL_V1.md)
 
 Alfa Testnet gates **one Norse mission** end-to-end. Remaining chapters are
 content, not the release gate.
@@ -86,16 +85,10 @@ recorded as progress but pay 0 RUNE.
 ### P2P Multiplayer
 
 Two browsers run the same spine. The relay notarizes **Phase Checkpoint**
-roots only at `chess ↔ poker_combat` and `* → game_over`. Alfa P2P is
-gameplay-only: no `match_result`, no ranked RUNE/ELO. See
-[`adr/0007-p2p-gameplay-only-testnet.md`](./adr/0007-p2p-gameplay-only-testnet.md).
+roots at `chess ↔ poker_combat` and `* → game_over`. Alfa settles RUNE, ELO
+and eligible instance progression through local replay.
+[Alfa P2P contract](./adr/0007-p2p-gameplay-only-testnet.md)
 Future ranked settlement is [`adr/0008-winner-posted-match-result.md`](./adr/0008-winner-posted-match-result.md).
-
-### Standard Match (historical, not Alfa)
-
-Classic 1v1 card battles without the chess layer existed as `GameBoard`.
-That surface has no live route. Do not implement or test it for Alfa. Poker
-combat inside chess remains the only combat arena.
 
 ---
 
@@ -410,11 +403,11 @@ Pure No-Limit Hold'em rules. The best hand wins the pot — no damage multiplier
 
 - **Small Blind (SB)**: 5 HP
 - **Big Blind (BB)**: 10 HP
-- **Ante**: 0.5 HP per player
+- **Ante**: 1 HP per player, posted as dead money. It enters the pot and does not raise the bet to call.
 
-**Starting Pot**: 16 HP (SB 5 + BB 10 + Ante 0.5 × 2)
+**Starting Pot**: 17 HP (SB 5 + BB 10 + Ante 1 × 2)
 
-> **Source of Truth**: `client/src/game/combat/modules/BettingEngine.ts` - BLINDS constant
+> **Source of Truth**: `client/src/game/types/PokerCombatTypes.ts` - `DEFAULT_BLIND_CONFIG`, posted in `advancePokerPhase`
 
 ### Combat Resolution (Option A Rules)
 
@@ -518,59 +511,6 @@ Destiny.
 | **Destiny Override** | 5 | Choose the River card from 3 random options |
 
 > **Source of Truth**: `client/src/game/data/pokerSpellCards.ts` - ID range 9100-9149
-
----
-
-## Standard Match Rules
-
-> Historical. This section describes the unused cards-only `GameBoard` path.
-> Alfa playable combat is chess + poker. Do not treat these setup numbers as
-> current product rules; when they diverge from `RagnarokCombatArena` /
-> protocol-core, **code wins**.
-
-### Setup
-
-1. Each player starts with 100 HP
-2. Draw 3 cards (going first) or 4 cards + The Coin (going second)
-3. Mulligan phase: Replace unwanted cards
-
-### Turn Structure
-
-1. **Start of Turn**
-   - Draw a card (if deck is empty, no card is drawn and no damage is dealt)
-   - Gain a mana crystal (max 10)
-   - Refresh mana crystals
-   - Unfreeze frozen minions
-
-2. **Main Phase**
-   - Play cards (costs mana)
-   - Attack with minions/hero
-   - Use Hero Power (2 mana)
-   - Activate effects
-
-3. **End of Turn**
-   - Trigger end-of-turn effects
-   - Opponent's turn begins
-
-### Mana System
-
-- Start with 1 mana crystal
-- Gain 1 mana crystal per turn
-- Maximum 10 mana crystals
-- All mana refreshes at start of turn
-
-### Attack Rules
-
-- Minions have **Summoning Sickness** (cannot attack the turn they're played)
-- Exceptions: **Charge** (attack anything) and **Rush** (attack minions only)
-- Must attack **Taunt** minions first if present
-- Hero can attack with weapons
-
-### Board Limit
-
-- Maximum 4 minions per side
-- Hand limit: 6 cards (excess draws are skipped)
-- Deck limit: 30 cards (optional — you can play with heroes only, cards are bonus firepower)
 
 ---
 
@@ -934,8 +874,9 @@ Holy ⟷ Shadow (mutual counter)
 ### Elemental Advantage Bonus
 
 When attacking with elemental advantage:
-- **+2 Attack** bonus
-- **+2 Health** bonus to minions
+- **+2 Attack** on minions played during that combat
+- **+2 Health** on the piece for that combat only
+- **+20 Armor** that absorbs damage before HP
 
 ### Element Colors
 
