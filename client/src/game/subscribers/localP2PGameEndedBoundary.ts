@@ -31,10 +31,12 @@ export async function routeP2PGameEnded(input: {
 	readonly runLocalSettlement: () => Promise<LocalP2PSettlementResult>;
 	readonly runExternalSettlement: () => Promise<void>;
 }): Promise<P2PGameEndedRouteResult> {
-	if (input.runtimeEvidence.phasePolicy.localSettlement) {
+	const { phasePolicy } = input.runtimeEvidence;
+	if (phasePolicy.localSettlement) {
 		if (!input.activeMatch || input.activeMatch.opponent.kind !== 'peer') return { route: 'skipped' };
 		return { route: 'local', result: await input.runLocalSettlement() };
 	}
+	if (!phasePolicy.officialRanking) return { route: 'skipped' };
 	await input.runExternalSettlement();
 	return { route: 'external' };
 }

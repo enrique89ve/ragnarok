@@ -144,7 +144,8 @@ function buildChecks(input: RuneSeason0SmokeInput): RuneSeason0SmokeCheck[] {
 			passed: input.operations.some(operation =>
 				operation.action === 'match_result'
 				&& operation.status === 'rejected'
-				&& operation.reason?.includes('match_anchor') === true)
+				&& (operation.reason?.includes('match_anchor') === true
+					|| operation.reason?.startsWith('capability_disabled: officialRanking') === true))
 				&& !input.ledgerEntries.some(entry => entry.sourceType === 'p2p_ranked'),
 			detail: 'result-only ranked match did not create p2p_ranked RUNE',
 		},

@@ -8,7 +8,7 @@
  * Both client and server must produce identical results for these traces.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { applyOp, type ProtocolCoreDeps } from './apply';
 import { normalizeRawOp } from './normalize';
 import {
@@ -19,6 +19,7 @@ import {
 	type RuneExchangeAdapter,
 } from './types';
 import { deriveRuneSeasonId } from './runeSeasonHash';
+import { MAINNET_RUNE_ECONOMY } from './runeEconomy';
 import type {
 	StateAdapter, CardAsset, GenesisRecord, EloRecord,
 	TokenBalance, MatchAnchorRecord, PackCommitRecord, SupplyRecord,
@@ -270,6 +271,7 @@ const TESTNET_TRACE_RUNTIME = {
 	// rejection is covered by phaseGate tests and dedicated local fixtures.
 	resetEpoch: 'closed-beta',
 	legacyCampaignResultLastBlock: 10_000,
+	legacyPackMarketLastBlock: 10_000,
 	adminAccount: 'ragnarok',
 	genesisAccount: 'ragnarok',
 	treasuryAccount: 'ragnarok-treasury',
@@ -277,6 +279,12 @@ const TESTNET_TRACE_RUNTIME = {
 };
 
 const TESTNET_TRACE_SEASON_ID = deriveRuneSeasonId(TESTNET_TRACE_RUNTIME);
+
+const RANKED_TRACE_RUNTIME = {
+	...RAGNAROK_RUNTIME_CONFIGS.mainnet,
+	adminAccount: TESTNET_TRACE_RUNTIME.adminAccount,
+	genesisAccount: TESTNET_TRACE_RUNTIME.genesisAccount,
+};
 
 const mockRewards: RewardProvider = {
 	getRewardById(id: string) {
@@ -1351,193 +1359,235 @@ describe('Protocol Core: Replay Traces', () => {
 
 	// --- RUNE Ledger ---
 
-	it('ranked match_result credits P2P RUNE through one consumed source', async () => {
-		await seedGenesis(state, deps);
-		await seedRankedMatchAnchor(state, 'ledger-match-1');
-
-		const payload = await makeRankedMatchPayload({ matchId: 'ledger-match-1' });
-		const firstResult = await applyOp(makeOp('match_result', payload, {
-			broadcaster: 'alice',
-			trxId: 'match-trx-1a',
-			blockNum: 1000,
-		}), defaultCtx, deps);
-
-		expect(firstResult.status).toBe('applied');
-		expect((await deps.state.getTokenBalance('alice', TESTNET_TRACE_SEASON_ID)).RUNE).toBe(2);
-		expect((await deps.state.getTokenBalance('bob', TESTNET_TRACE_SEASON_ID)).RUNE).toBe(0);
-		expect(state.runeLedger.size).toBe(1);
-		expect(await deps.state.getRuneLedgerTotal({
-			seasonId: TESTNET_TRACE_SEASON_ID,
-			direction: 'credit',
-			sourceType: 'p2p_ranked',
-			account: 'alice',
-		})).toBe(2);
-		expect([...state.runeLedger.values()][0]?.sourceKey)
-			.toBe(`p2p:${TESTNET_TRACE_SEASON_ID}:ledger-match-1:winner:alice`);
-
-		const loserPosted = await applyOp(makeOp('match_result', payload, {
-			broadcaster: 'bob',
-			trxId: 'match-trx-1b',
-			blockNum: 1001,
-		}), defaultCtx, deps);
-		expect(loserPosted.status).toBe('rejected');
-		expect((loserPosted as { reason: string }).reason).toContain('broadcaster must be the winner');
-
-		const duplicatePayload = await makeRankedMatchPayload({ matchId: 'ledger-match-1', nonce: 2 });
-		const duplicateResult = await applyOp(makeOp('match_result', duplicatePayload, {
-			broadcaster: 'alice',
-			trxId: 'match-trx-1c',
-			blockNum: 1002,
-		}), defaultCtx, deps);
-
-		expect(duplicateResult.status).toBe('ignored');
-		expect((await deps.state.getTokenBalance('alice', TESTNET_TRACE_SEASON_ID)).RUNE).toBe(2);
-		expect((await deps.state.getElo('alice')).wins).toBe(1);
+	it.each(['match_anchor', 'match_result'] as const)('rejects %s in F2 before settlement state is read or updated', async action => {
+		const getGenesis = vi.fn(() => Promise.resolve(null));
+		state.getGenesis = getGenesis;
+		const result = await applyOp(makeOp(action, {}), defaultCtx, deps);
+		expect(result).toEqual({
+			status: 'rejected', reason: 'capability_disabled: officialRanking (hive-testnet-v1)',
+		});
+		expect(getGenesis).not.toHaveBeenCalled();
+		expect(state.runeLedger.size).toBe(0);
 	});
 
-	it('ranked match_result awards CardXP only to listed winner instances', async () => {
-		await seedGenesis(state, deps);
-		await seedRankedMatchAnchor(state, 'xp-instance-match');
-		state.cards.set('thor-a', {
-			uid: 'thor-a', cardId: 20001, owner: 'alice', rarity: 'common',
-			level: 1, xp: 0, edition: 'alpha', mintSource: 'genesis',
-			mintTrxId: 'mint-a', mintBlockNum: 100, lastTransferBlock: 0,
-		});
-		state.cards.set('thor-b', {
-			uid: 'thor-b', cardId: 20001, owner: 'alice', rarity: 'common',
-			level: 1, xp: 0, edition: 'alpha', mintSource: 'genesis',
-			mintTrxId: 'mint-b', mintBlockNum: 101, lastTransferBlock: 0,
-		});
+	it.each([
+		['pack_commit', 'packs'],
+		['market_buy', 'marketplace'],
+	] as const)('rejects %s outside authorized F2 historical replay', async (action, capability) => {
+		const expected = { status: 'rejected', reason: `capability_disabled: ${capability} (hive-testnet-v1)` };
+		const closedBeta = { ...deps, runtime: { ...deps.runtime, legacyPackMarketLastBlock: undefined } };
 
-		const payload = await makeRankedMatchPayload({
-			matchId: 'xp-instance-match',
-			winnerNftUids: ['thor-a'],
-		});
-		const result = await applyOp(makeOp('match_result', payload, {
-			broadcaster: 'alice',
-			trxId: 'xp-instance-trx',
-			blockNum: 1100,
-		}), defaultCtx, deps);
-
-		expect(result.status).toBe('applied');
-		expect(state.cards.get('thor-a')?.xp).toBe(10);
-		expect(state.cards.get('thor-b')?.xp).toBe(0);
+		expect(await applyOp(makeOp(action, {}, { blockNum: 1 }), defaultCtx, closedBeta)).toEqual(expected);
+		expect(await applyOp(makeOp(action, {}, { blockNum: 10_001 }), { ...defaultCtx, lastIrreversibleBlock: 10_001 }, deps)).toEqual(expected);
 	});
 
-	it('ranked match_result rejects conflicting winner for an already consumed RUNE source', async () => {
-		await seedGenesis(state, deps);
-		await seedRankedMatchAnchor(state, 'ledger-match-2');
+	describe('mainnet ranked replay', () => {
+		const rankedSeasonId = deriveRuneSeasonId(RANKED_TRACE_RUNTIME);
 
-		const firstPayload = await makeRankedMatchPayload({ matchId: 'ledger-match-2' });
-		const firstResult = await applyOp(makeOp('match_result', firstPayload, {
-			broadcaster: 'alice',
-			trxId: 'match-trx-2a',
-			blockNum: 1000,
-		}), defaultCtx, deps);
-		expect(firstResult.status).toBe('applied');
-
-		const conflictingPayload = await makeRankedMatchPayload({
-			matchId: 'ledger-match-2',
-			winner: 'bob',
-			loser: 'alice',
-			nonce: 2,
-		});
-		const conflictingResult = await applyOp(makeOp('match_result', conflictingPayload, {
-			broadcaster: 'bob',
-			trxId: 'match-trx-2b',
-			blockNum: 1001,
-		}), defaultCtx, deps);
-
-		expect(conflictingResult.status).toBe('rejected');
-		expect((conflictingResult as { reason: string }).reason).toContain('different result');
-		expect((await deps.state.getTokenBalance('bob', TESTNET_TRACE_SEASON_ID)).RUNE).toBe(0);
-		expect((await deps.state.getElo('bob')).wins).toBe(0);
-	});
-
-	it('ranked match_result clamps P2P RUNE to the account cap', async () => {
-		await seedGenesis(state, deps);
-		await seedRankedMatchAnchor(state, 'ledger-match-3');
-		await deps.state.putRuneLedgerEntry({
-			entryId: `${TESTNET_TRACE_SEASON_ID}:credit:p2p_ranked:prefill-account-cap`,
-			seasonId: TESTNET_TRACE_SEASON_ID,
-			account: 'alice',
-			direction: 'credit',
-			sourceType: 'p2p_ranked',
-			sourceKey: 'prefill-account-cap',
-			amount: 99,
-			balanceBefore: 0,
-			balanceAfter: 99,
-			trxId: 'prefill',
-			blockNum: 1,
-			timestamp: 1,
-		});
-		
-
-		const payload = await makeRankedMatchPayload({ matchId: 'ledger-match-3' });
-		const result = await applyOp(makeOp('match_result', payload, {
-			broadcaster: 'alice',
-			trxId: 'match-trx-3',
-			blockNum: 1000,
-		}), defaultCtx, deps);
-
-		expect(result.status).toBe('applied');
-		expect((await deps.state.getTokenBalance('alice', TESTNET_TRACE_SEASON_ID)).RUNE).toBe(100);
-		expect(await deps.state.getRuneLedgerTotal({
-			seasonId: TESTNET_TRACE_SEASON_ID,
-			direction: 'credit',
-			sourceType: 'p2p_ranked',
-			account: 'alice',
-		})).toBe(100);
-	});
-
-	it('ranked match_result clamps P2P RUNE to the global cap', async () => {
-		await seedGenesis(state, deps);
-		await seedRankedMatchAnchor(state, 'ledger-match-4');
-		await deps.state.putRuneLedgerEntry({
-			entryId: `${TESTNET_TRACE_SEASON_ID}:credit:p2p_ranked:prefill-global-cap`,
-			seasonId: TESTNET_TRACE_SEASON_ID,
-			account: 'mallory',
-			direction: 'credit',
-			sourceType: 'p2p_ranked',
-			sourceKey: 'prefill-global-cap',
-			amount: 1_999_999,
-			balanceBefore: 0,
-			balanceAfter: 1_999_999,
-			trxId: 'prefill',
-			blockNum: 1,
-			timestamp: 1,
+		beforeEach(() => {
+			deps = { ...deps, runtime: RANKED_TRACE_RUNTIME };
 		});
 
-		const payload = await makeRankedMatchPayload({ matchId: 'ledger-match-4' });
-		const result = await applyOp(makeOp('match_result', payload, {
-			broadcaster: 'alice',
-			trxId: 'match-trx-4',
-			blockNum: 1000,
-		}), defaultCtx, deps);
+		it.each([[999, 2], [1000, 1]])('credits the authorized ranked reward at block %i', async (blockNum, reward) => {
+			const ranked = { ...deps, runtime: { ...deps.runtime, rankedRuneActivationBlock: 1000 } };
+			await seedGenesis(state, ranked);
+			const matchId = `reward-cutover-${blockNum}`;
+			await seedRankedMatchAnchor(state, matchId);
+			const payload = await makeRankedMatchPayload({ matchId });
 
-		expect(result.status).toBe('applied');
-		expect((await deps.state.getTokenBalance('alice', TESTNET_TRACE_SEASON_ID)).RUNE).toBe(1);
-		expect(await deps.state.getRuneLedgerTotal({
-			seasonId: TESTNET_TRACE_SEASON_ID,
-			direction: 'credit',
-			sourceType: 'p2p_ranked',
-		})).toBe(2_000_000);
-	});
+			expect(await applyOp(makeOp('match_result', payload, { broadcaster: 'alice', blockNum }), defaultCtx, ranked)).toEqual({ status: 'applied' });
+			expect((await state.getTokenBalance('alice', rankedSeasonId)).RUNE).toBe(reward);
+		});
 
-	// --- Ranked match anchor enforcement ---
+		it('ranked match_result credits P2P RUNE through one consumed source', async () => {
+			await seedGenesis(state, deps);
+			await seedRankedMatchAnchor(state, 'ledger-match-1');
 
-	it('ranked match_result is rejected without match_anchor pubkeys', async () => {
-		await seedGenesis(state, deps);
+			const payload = await makeRankedMatchPayload({ matchId: 'ledger-match-1' });
+			const firstResult = await applyOp(makeOp('match_result', payload, {
+				broadcaster: 'alice',
+				trxId: 'match-trx-1a',
+				blockNum: 1000,
+			}), defaultCtx, deps);
 
-		const payload = await makeRankedMatchPayload({ matchId: 'missing-anchor-1' });
-		const result = await applyOp(makeOp('match_result', payload, {
-			broadcaster: 'alice',
-			blockNum: 1000,
-		}), defaultCtx, deps);
+			expect(firstResult.status).toBe('applied');
+			expect((await deps.state.getTokenBalance('alice', rankedSeasonId)).RUNE).toBe(2);
+			expect((await deps.state.getTokenBalance('bob', rankedSeasonId)).RUNE).toBe(0);
+			expect(state.runeLedger.size).toBe(1);
+			expect(await deps.state.getRuneLedgerTotal({
+				seasonId: rankedSeasonId,
+				direction: 'credit',
+				sourceType: 'p2p_ranked',
+				account: 'alice',
+			})).toBe(2);
+			expect([...state.runeLedger.values()][0]?.sourceKey)
+				.toBe(`p2p:${rankedSeasonId}:ledger-match-1:winner:alice`);
 
-		expect(result.status).toBe('rejected');
-		expect((result as { reason: string }).reason).toContain('requires match_anchor');
-	});
+			const loserPosted = await applyOp(makeOp('match_result', payload, {
+				broadcaster: 'bob',
+				trxId: 'match-trx-1b',
+				blockNum: 1001,
+			}), defaultCtx, deps);
+			expect(loserPosted.status).toBe('rejected');
+			expect((loserPosted as { reason: string }).reason).toContain('broadcaster must be the winner');
+
+			const duplicatePayload = await makeRankedMatchPayload({ matchId: 'ledger-match-1', nonce: 2 });
+			const duplicateResult = await applyOp(makeOp('match_result', duplicatePayload, {
+				broadcaster: 'alice',
+				trxId: 'match-trx-1c',
+				blockNum: 1002,
+			}), defaultCtx, deps);
+
+			expect(duplicateResult.status).toBe('ignored');
+			expect((await deps.state.getTokenBalance('alice', rankedSeasonId)).RUNE).toBe(2);
+			expect((await deps.state.getElo('alice')).wins).toBe(1);
+		});
+
+		it('ranked match_result awards CardXP only to listed winner instances', async () => {
+			await seedGenesis(state, deps);
+			await seedRankedMatchAnchor(state, 'xp-instance-match');
+			state.cards.set('thor-a', {
+				uid: 'thor-a', cardId: 20001, owner: 'alice', rarity: 'common',
+				level: 1, xp: 0, edition: 'alpha', mintSource: 'genesis',
+				mintTrxId: 'mint-a', mintBlockNum: 100, lastTransferBlock: 0,
+			});
+			state.cards.set('thor-b', {
+				uid: 'thor-b', cardId: 20001, owner: 'alice', rarity: 'common',
+				level: 1, xp: 0, edition: 'alpha', mintSource: 'genesis',
+				mintTrxId: 'mint-b', mintBlockNum: 101, lastTransferBlock: 0,
+			});
+
+			const payload = await makeRankedMatchPayload({
+				matchId: 'xp-instance-match',
+				winnerNftUids: ['thor-a'],
+			});
+			const result = await applyOp(makeOp('match_result', payload, {
+				broadcaster: 'alice',
+				trxId: 'xp-instance-trx',
+				blockNum: 1100,
+			}), defaultCtx, deps);
+
+			expect(result.status).toBe('applied');
+			expect(state.cards.get('thor-a')?.xp).toBe(10);
+			expect(state.cards.get('thor-b')?.xp).toBe(0);
+		});
+
+		it('ranked match_result rejects conflicting winner for an already consumed RUNE source', async () => {
+			await seedGenesis(state, deps);
+			await seedRankedMatchAnchor(state, 'ledger-match-2');
+
+			const firstPayload = await makeRankedMatchPayload({ matchId: 'ledger-match-2' });
+			const firstResult = await applyOp(makeOp('match_result', firstPayload, {
+				broadcaster: 'alice',
+				trxId: 'match-trx-2a',
+				blockNum: 1000,
+			}), defaultCtx, deps);
+			expect(firstResult.status).toBe('applied');
+
+			const conflictingPayload = await makeRankedMatchPayload({
+				matchId: 'ledger-match-2',
+				winner: 'bob',
+				loser: 'alice',
+				nonce: 2,
+			});
+			const conflictingResult = await applyOp(makeOp('match_result', conflictingPayload, {
+				broadcaster: 'bob',
+				trxId: 'match-trx-2b',
+				blockNum: 1001,
+			}), defaultCtx, deps);
+
+			expect(conflictingResult.status).toBe('rejected');
+			expect((conflictingResult as { reason: string }).reason).toContain('different result');
+			expect((await deps.state.getTokenBalance('bob', rankedSeasonId)).RUNE).toBe(0);
+			expect((await deps.state.getElo('bob')).wins).toBe(0);
+		});
+
+		it('ranked match_result clamps P2P RUNE to the account cap', async () => {
+			await seedGenesis(state, deps);
+			await seedRankedMatchAnchor(state, 'ledger-match-3');
+			const cap = MAINNET_RUNE_ECONOMY.maxP2PRunePerAccount;
+			await deps.state.putRuneLedgerEntry({
+				entryId: `${rankedSeasonId}:credit:p2p_ranked:prefill-account-cap`,
+				seasonId: rankedSeasonId,
+				account: 'alice',
+				direction: 'credit',
+				sourceType: 'p2p_ranked',
+				sourceKey: 'prefill-account-cap',
+				amount: cap - 1,
+				balanceBefore: 0,
+				balanceAfter: cap - 1,
+				trxId: 'prefill',
+				blockNum: 1,
+				timestamp: 1,
+			});
+
+
+			const payload = await makeRankedMatchPayload({ matchId: 'ledger-match-3' });
+			const result = await applyOp(makeOp('match_result', payload, {
+				broadcaster: 'alice',
+				trxId: 'match-trx-3',
+				blockNum: 1000,
+			}), defaultCtx, deps);
+
+			expect(result.status).toBe('applied');
+			expect((await deps.state.getTokenBalance('alice', rankedSeasonId)).RUNE).toBe(cap);
+			expect(await deps.state.getRuneLedgerTotal({
+				seasonId: rankedSeasonId,
+				direction: 'credit',
+				sourceType: 'p2p_ranked',
+				account: 'alice',
+			})).toBe(cap);
+		});
+
+		it('ranked match_result clamps P2P RUNE to the global cap', async () => {
+			await seedGenesis(state, deps);
+			await seedRankedMatchAnchor(state, 'ledger-match-4');
+			const cap = MAINNET_RUNE_ECONOMY.p2pCap;
+			await deps.state.putRuneLedgerEntry({
+				entryId: `${rankedSeasonId}:credit:p2p_ranked:prefill-global-cap`,
+				seasonId: rankedSeasonId,
+				account: 'mallory',
+				direction: 'credit',
+				sourceType: 'p2p_ranked',
+				sourceKey: 'prefill-global-cap',
+				amount: cap - 1,
+				balanceBefore: 0,
+				balanceAfter: cap - 1,
+				trxId: 'prefill',
+				blockNum: 1,
+				timestamp: 1,
+			});
+
+			const payload = await makeRankedMatchPayload({ matchId: 'ledger-match-4' });
+			const result = await applyOp(makeOp('match_result', payload, {
+				broadcaster: 'alice',
+				trxId: 'match-trx-4',
+				blockNum: 1000,
+			}), defaultCtx, deps);
+
+			expect(result.status).toBe('applied');
+			expect((await deps.state.getTokenBalance('alice', rankedSeasonId)).RUNE).toBe(1);
+			expect(await deps.state.getRuneLedgerTotal({
+				seasonId: rankedSeasonId,
+				direction: 'credit',
+				sourceType: 'p2p_ranked',
+			})).toBe(cap);
+		});
+
+		// --- Ranked match anchor enforcement ---
+
+		it('ranked match_result is rejected without match_anchor pubkeys', async () => {
+			await seedGenesis(state, deps);
+
+			const payload = await makeRankedMatchPayload({ matchId: 'missing-anchor-1' });
+			const result = await applyOp(makeOp('match_result', payload, {
+				broadcaster: 'alice',
+				blockNum: 1000,
+			}), defaultCtx, deps);
+
+			expect(result.status).toBe('rejected');
+			expect((result as { reason: string }).reason).toContain('requires match_anchor');
+		});
 
 		it('ranked match_result requires a dual-anchored match_anchor', async () => {
 			await seedGenesis(state, deps);
@@ -1625,8 +1675,9 @@ describe('Protocol Core: Replay Traces', () => {
 			expect(result.status).toBe('applied');
 			expect(seenMessages).toEqual([expectedMessage]);
 		});
+	});
 
-		// --- Pack commit-reveal flow ---
+	// --- Pack commit-reveal flow ---
 
 	it('pack_commit → pack_reveal happy path mints cards', async () => {
 		await seedGenesis(state, deps);
@@ -1986,6 +2037,7 @@ describe('Protocol Core: Replay Traces', () => {
 	// --- Match anchor with pinned pubkeys (PR 5) ---
 
 	it('match_anchor with valid PoW stores pubkeys from payload', async () => {
+		deps = { ...deps, runtime: RANKED_TRACE_RUNTIME };
 		// PoW with zero nonces will fail verification (expected — PoW is real)
 		// This test verifies the structural behavior: if PoW fails, anchor is rejected
 		const result = await applyOp(makeOp('match_anchor', {
@@ -2063,6 +2115,7 @@ describe('Protocol Core: Replay Traces', () => {
 	});
 
 	it('ranked match_result WITHOUT anchor is rejected', async () => {
+		deps = { ...deps, runtime: RANKED_TRACE_RUNTIME };
 		await seedGenesis(state, deps);
 
 		const anchor = await deps.state.getMatchAnchor('no-anchor-match');
@@ -2079,6 +2132,7 @@ describe('Protocol Core: Replay Traces', () => {
 	});
 
 	it('pre-seal ranked match still requires an anchor', async () => {
+		deps = { ...deps, runtime: RANKED_TRACE_RUNTIME };
 		await seedGenesis(state, deps);
 
 		const anchor = await deps.state.getMatchAnchor('preseal-match');
@@ -2277,7 +2331,7 @@ describe('Protocol Core: Replay Traces', () => {
 		}), defaultCtx, smokeDeps);
 		expect(p2pResultOnly.status).toBe('rejected');
 		const p2pReason = (p2pResultOnly as { reason: string }).reason;
-		expect(p2pReason).toContain('match_anchor');
+		expect(p2pReason).toContain('capability_disabled: officialRanking');
 		operations.push({
 			action: 'match_result',
 			customJsonId: protocolId,

@@ -10,10 +10,10 @@
 import type {
 	IndexEntry, LeaderboardEntry, IndexSyncMeta,
 } from '../../../../shared/indexer-types';
-import { createRuntimeDatabaseName } from '../../game/config/networkConfig';
+import { createReplayProjectionDatabaseName } from '../../game/config/networkConfig';
 import { createManagedIndexedDB } from '../../lib/storage/idbLifecycle';
 
-const DB_NAME = createRuntimeDatabaseName('index-v1');
+const DB_NAME = createReplayProjectionDatabaseName('index-v1');
 const DB_VERSION = 1;
 
 const indexIdb = createManagedIndexedDB({

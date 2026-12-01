@@ -48,8 +48,8 @@ export async function setupVite(app: Express, server: Server) {
   } as const;
 
   const resolvedConfig = typeof viteConfig === 'function'
-    ? viteConfig({ command: 'serve', mode } as any)
-    : viteConfig;
+    ? await viteConfig({ command: 'serve', mode, isSsrBuild: false, isPreview: false })
+    : await viteConfig;
 
   const vite = await createViteServer({
     ...resolvedConfig,

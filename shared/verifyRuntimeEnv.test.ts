@@ -44,6 +44,7 @@ const ALFA_ENV = {
 type RunOptions = {
 	readonly baseEnv?: Readonly<Record<string, string>>;
 	readonly mode?: string;
+	readonly scope?: 'build' | 'runtime';
 };
 
 function run(
@@ -63,7 +64,7 @@ function run(
 		for (const [name, value] of Object.entries(env)) {
 			if (value === undefined) delete env[name];
 		}
-		execFileSync(process.execPath, [SCRIPT, '--mode', options.mode ?? 'testnet-safe', '--scope', 'runtime'], {
+		execFileSync(process.execPath, [SCRIPT, '--mode', options.mode ?? 'testnet-safe', '--scope', options.scope ?? 'runtime'], {
 			cwd: TEST_CWD,
 			env,
 			stdio: ['ignore', outputFd, outputFd],
@@ -80,6 +81,26 @@ function run(
 }
 
 describe('verifyRuntimeEnv Closed Beta contract', () => {
+	it('can build the F2 bundle before the runtime evidence is recorded', () => {
+		const env = {
+			RAGNAROK_HIVE_KEYCHAIN_SMOKE: undefined,
+			RAGNAROK_P2P_TWO_BROWSER_SMOKE: undefined,
+			RAGNAROK_CLOSED_BETA_OPERATOR_SIGNOFF: undefined,
+			P2P_CHALLENGE_SIGNING_SECRET: undefined,
+		};
+
+		expect(run(env, { mode: 'testnet', scope: 'build' }).status).toBe(0);
+		expect(run(env, { mode: 'testnet' }).output).toContain('RAGNAROK_CLOSED_BETA_OPERATOR_SIGNOFF is required');
+	});
+
+	it('rejects an epoch that normalizes to Closed Beta without its canonical spelling', () => {
+		const epoch = 'Closed Beta 2026 06';
+		const result = run({ VITE_RAGNAROK_RESET_EPOCH: epoch, RAGNAROK_RESET_EPOCH: epoch }, { mode: 'testnet' });
+
+		expect(result.status).not.toBe(0);
+		expect(result.output).toContain('VITE_RAGNAROK_RESET_EPOCH must be a lowercase hyphen-separated epoch');
+	});
+
 	it('passes F2 server fingerprint requirements without NFTLox variables', () => {
 		const result = run();
 
@@ -124,6 +145,17 @@ describe('verifyRuntimeEnv Closed Beta contract', () => {
 });
 
 describe('verifyRuntimeEnv Alfa runtime contract', () => {
+	it('allows a new season and starting block on both sides of the Alfa configuration', () => {
+		const result = run({
+			VITE_SEASON_START: '2026-11-30T00:00:00Z',
+			RAGNAROK_SEASON_START: '2026-11-30T00:00:00Z',
+			VITE_RAGNAROK_INDEX_START_BLOCK: '120000000',
+			RAGNAROK_INDEX_START_BLOCK: '120000000',
+		}, { baseEnv: ALFA_ENV, mode: 'alfa-testnet' });
+
+		expect(result.status).toBe(0);
+	});
+
 	it('fails closed with the required-field error, never a TypeError, when the server epoch is absent', () => {
 		const result = run(
 			{ RAGNAROK_RESET_EPOCH: undefined },

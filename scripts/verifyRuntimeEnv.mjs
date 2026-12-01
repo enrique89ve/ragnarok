@@ -79,10 +79,10 @@ function requireMatching(firstName, secondName) {
   }
 }
 
-function requirePrefix(name, prefix) {
+function requireEpoch(name, prefix) {
   const resolved = requireValue(name);
-  if (resolved && !resolved.startsWith(prefix)) {
-    errors.push(`${name} must start with ${prefix}; got ${resolved}.`);
+  if (resolved && (!resolved.startsWith(prefix) || !/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(resolved))) {
+    errors.push(`${name} must be a lowercase hyphen-separated epoch starting with ${prefix}.`);
   }
 }
 
@@ -90,7 +90,7 @@ function requirePositiveInteger(name) {
   const resolved = requireValue(name);
   if (!resolved) return null;
   const parsed = Number(resolved);
-  if (!Number.isInteger(parsed) || parsed < 1) {
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
     errors.push(`${name} must be a positive integer; got ${resolved}.`);
     return null;
   }
@@ -114,10 +114,14 @@ if (!['local', 'testnet', 'mainnet'].includes(stage)) {
 
 const clientResetEpoch = value('VITE_RAGNAROK_RESET_EPOCH');
 const serverResetEpoch = value('RAGNAROK_RESET_EPOCH');
-const effectiveResetEpoch = serverResetEpoch ?? clientResetEpoch;
 const isClosedBeta = [clientResetEpoch, serverResetEpoch]
   .filter((epoch) => typeof epoch === 'string' && epoch.length > 0)
-  .some((epoch) => epoch.toLowerCase().startsWith('closed-beta-'));
+  .some((epoch) => {
+    const normalized = epoch.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return normalized === 'closed-beta' || normalized.startsWith('closed-beta-');
+  });
+
+if (mode === 'testnet') requireEqual('VITE_NETWORK_STAGE', 'testnet');
 
 if (stage === 'testnet' || stage === 'mainnet') {
   requireValue('VITE_RAGNAROK_RESET_EPOCH');
@@ -132,15 +136,16 @@ if (isClosedBeta) {
   }
   requireEqual('VITE_NETWORK_STAGE', 'testnet');
   requireValue('VITE_RAGNAROK_COLLECTION_ID');
-  requireEqual('RAGNAROK_HIVE_KEYCHAIN_SMOKE', 'passed');
-  requireEqual('RAGNAROK_P2P_TWO_BROWSER_SMOKE', 'passed');
-  requireEqual('RAGNAROK_CLOSED_BETA_OPERATOR_SIGNOFF', 'approved');
+  requireEpoch('VITE_RAGNAROK_RESET_EPOCH', 'closed-beta-');
   requireMatching('RAGNAROK_RESET_EPOCH', 'VITE_RAGNAROK_RESET_EPOCH');
   requireMatching('RAGNAROK_PROTOCOL_ID', 'VITE_RAGNAROK_PROTOCOL_ID');
   requireMatching('RAGNAROK_SEASON_START', 'VITE_SEASON_START');
   requireMatching('RAGNAROK_INDEX_START_BLOCK', 'VITE_RAGNAROK_INDEX_START_BLOCK');
   if (scope === 'runtime') {
-    requirePrefix('RAGNAROK_RESET_EPOCH', 'closed-beta-');
+    requireEqual('RAGNAROK_HIVE_KEYCHAIN_SMOKE', 'passed');
+    requireEqual('RAGNAROK_P2P_TWO_BROWSER_SMOKE', 'passed');
+    requireEqual('RAGNAROK_CLOSED_BETA_OPERATOR_SIGNOFF', 'approved');
+    requireEpoch('RAGNAROK_RESET_EPOCH', 'closed-beta-');
     requireEqual('RAGNAROK_PROTOCOL_ID', 'rk_game_testnet');
     requireEqual('RAGNAROK_SEASON_START', value('VITE_SEASON_START') ?? '');
     requireValue('RAGNAROK_CHAIN_STATE_FILE');
@@ -164,21 +169,19 @@ if (mode === 'alfa-testnet') {
   requireEqual('VITE_RAGNAROK_PROTOCOL_ID', 'rk_game_testnet');
   requireEqual('VITE_RAGNAROK_COLLECTION_ID', 'ragnarok-testnet');
   optionalEqual('VITE_NFTLOX_PROTOCOL_ID', 'nftlox_testnet');
-  requirePrefix('VITE_RAGNAROK_RESET_EPOCH', 'alfa-testnet-');
-  requireEqual('VITE_SEASON_START', '2026-06-14T23:28:54Z');
-  requireEqual('VITE_RAGNAROK_INDEX_START_BLOCK', '109016418');
+  requireEpoch('VITE_RAGNAROK_RESET_EPOCH', 'alfa-testnet-');
 
   if (scope === 'runtime') {
-    requirePrefix('RAGNAROK_RESET_EPOCH', 'alfa-testnet-');
+    requireEpoch('RAGNAROK_RESET_EPOCH', 'alfa-testnet-');
     requireValue('RAGNAROK_PROTOCOL_ID');
     requireMatching('RAGNAROK_RESET_EPOCH', 'VITE_RAGNAROK_RESET_EPOCH');
     requireMatching('RAGNAROK_PROTOCOL_ID', 'VITE_RAGNAROK_PROTOCOL_ID');
     requireMatching('RAGNAROK_SEASON_START', 'VITE_SEASON_START');
     requireMatching('RAGNAROK_INDEX_START_BLOCK', 'VITE_RAGNAROK_INDEX_START_BLOCK');
-    requireEqual('RAGNAROK_SEASON_START', value('VITE_SEASON_START') ?? '2026-06-14T23:28:54Z');
+    requireValue('RAGNAROK_SEASON_START');
     requireValue('RAGNAROK_CHAIN_STATE_FILE');
     requireEqual('RAGNAROK_NFT_OWNERSHIP_SOURCE', 'json');
-    requireEqual('RAGNAROK_INDEX_START_BLOCK', value('VITE_RAGNAROK_INDEX_START_BLOCK') ?? '109016418');
+    requireValue('RAGNAROK_INDEX_START_BLOCK');
     const p2pSecret = requireValue('P2P_CHALLENGE_SIGNING_SECRET');
     if (p2pSecret && p2pSecret.length < P2P_SECRET_MIN_LENGTH) {
       errors.push(`P2P_CHALLENGE_SIGNING_SECRET must be at least ${P2P_SECRET_MIN_LENGTH} characters.`);

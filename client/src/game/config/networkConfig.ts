@@ -3,6 +3,7 @@ import {
 	createRagnarokDatabaseName,
 	createRagnarokStorageKey,
 	getRagnarokStorageNamespace,
+	getRagnarokRuntimePhase,
 	resolveRagnarokRuntimeConfig,
 	type RagnarokRuntimeConfig,
 } from '@shared/runtimeConfig';
@@ -29,6 +30,8 @@ const CLIENT_RUNTIME_ENV = {
 	VITE_SEASON_START: import.meta.env.VITE_SEASON_START,
 	VITE_RAGNAROK_INDEX_START_BLOCK: import.meta.env.VITE_RAGNAROK_INDEX_START_BLOCK,
 	VITE_RAGNAROK_LEGACY_CAMPAIGN_RESULT_LAST_BLOCK: import.meta.env.VITE_RAGNAROK_LEGACY_CAMPAIGN_RESULT_LAST_BLOCK,
+	VITE_RAGNAROK_LEGACY_PACK_MARKET_LAST_BLOCK: import.meta.env.VITE_RAGNAROK_LEGACY_PACK_MARKET_LAST_BLOCK,
+	VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK: import.meta.env.VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK,
 };
 
 export const RAGNAROK_NETWORK_CONFIG = Object.freeze(resolveRagnarokRuntimeConfig(CLIENT_RUNTIME_ENV));
@@ -55,4 +58,14 @@ export function createRuntimeStorageKey(key: string): string {
 
 export function createRuntimeDatabaseName(name: string): string {
 	return createRagnarokDatabaseName(RAGNAROK_NETWORK_CONFIG, name);
+}
+
+export function createReplayProjectionDatabaseName(name: string): string {
+	const config = getRagnarokNetworkConfig();
+	const phase = getRagnarokRuntimePhase(config);
+	if (phase === 'closed-beta') return createRuntimeDatabaseName(`${name}-pack-market-${config.legacyPackMarketLastBlock ?? 0}`);
+	if (phase === 'mainnet' && config.rankedRuneActivationBlock !== undefined) {
+		return createRuntimeDatabaseName(`${name}-ranked-rune-${config.rankedRuneActivationBlock}`);
+	}
+	return createRuntimeDatabaseName(name);
 }

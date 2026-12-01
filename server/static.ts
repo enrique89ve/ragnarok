@@ -2,9 +2,25 @@ import express, { type Express } from "express";
 import fs from "fs";
 import path, { dirname } from "path";
 import { fileURLToPath } from "url";
+import { z } from 'zod';
+import { buildRagnarokBundleProfile, type RagnarokRuntimeConfig } from '../shared/runtimeConfig';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+const distPath = path.resolve(__dirname, "public");
+const bundleManifestSchema = z.object({ runtimeProfile: z.record(z.string(), z.string()) });
+
+export function verifyStaticRuntime(runtime: RagnarokRuntimeConfig, mode: string): void {
+  const manifest: unknown = JSON.parse(fs.readFileSync(path.join(distPath, 'version.json'), 'utf8'));
+  const { runtimeProfile } = bundleManifestSchema.parse(manifest);
+  const expected = buildRagnarokBundleProfile(runtime, mode);
+  const mismatchedFields = Object.entries(expected)
+    .filter(([key, value]) => runtimeProfile[key] !== value)
+    .map(([key]) => key);
+  if (mismatchedFields.length > 0) {
+    throw new Error(`Built browser runtime profile does not match server: ${mismatchedFields.join(', ')}`);
+  }
+}
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -18,8 +34,6 @@ export function log(message: string, source = "express") {
 }
 
 export function serveStatic(app: Express) {
-  const distPath = path.resolve(__dirname, "public");
-
   if (!fs.existsSync(distPath)) {
     throw new Error(
       `Could not find the build directory: ${distPath}, make sure to build the client first`,

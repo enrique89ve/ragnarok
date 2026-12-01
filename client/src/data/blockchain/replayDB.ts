@@ -73,11 +73,11 @@ import { getEitrForgeCost } from '@shared/protocol-core/eitrEconomy';
 import { prepareForgeWrite, type ForgeMutation } from '@shared/protocol-core/forgeMutation';
 import type { OpResult } from '@shared/protocol-core/types';
 import { getProtocolPhaseId, getRagnarokRuntimePhase } from '@shared/runtimeConfig';
-import { createRuntimeDatabaseName, getRagnarokNetworkConfig } from '../../game/config/networkConfig';
+import { createReplayProjectionDatabaseName, getRagnarokNetworkConfig } from '../../game/config/networkConfig';
 
 const replayRuntime = getRagnarokNetworkConfig();
 const replayPhase = getProtocolPhaseId(getRagnarokRuntimePhase(replayRuntime));
-const DB_NAME = createRuntimeDatabaseName(replayPhase === 'local-gameplay-v1'
+const DB_NAME = createReplayProjectionDatabaseName(replayPhase === 'local-gameplay-v1'
 	? 'chain-v1'
 	: `chain-v1-campaign-proof-${replayRuntime.legacyCampaignResultLastBlock ?? 0}`);
 const DB_VERSION = 21;

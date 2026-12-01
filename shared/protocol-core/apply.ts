@@ -73,9 +73,8 @@ import {
 	createDuatCardAcquisition,
 	createDuatPackAcquisition,
 } from './acquisitionProvenance';
-import { checkProtocolActionCapability } from './phaseGate';
+import { checkReplayActionCapability } from './phaseGate';
 import type { ForgeMutation } from './forgeMutation';
-import { getRagnarokRuntimePhase, getProtocolPhaseId } from '../runtimeConfig';
 
 // ============================================================
 // Dependencies injected at init, not imported
@@ -229,12 +228,9 @@ export async function applyOp(
 	if (op.blockNum > ctx.lastIrreversibleBlock) {
 		return IGNORE_RESULT; // not yet irreversible
 	}
-	const phaseId = getProtocolPhaseId(getRagnarokRuntimePhase(deps.runtime));
-	if (phaseId === 'local-gameplay-v1') {
-		const capability = checkProtocolActionCapability(deps.runtime, op.action);
-		if (capability.status === 'rejected') {
-			return reject(`${capability.code}: ${capability.capability} (${capability.phaseId})`);
-		}
+	const capability = checkReplayActionCapability(deps.runtime, op.action, op.blockNum);
+	if (capability.status === 'rejected') {
+		return reject(`${capability.code}: ${capability.capability} (${capability.phaseId})`);
 	}
 
 	const slashResult = await validateSlashedAction(op, deps);
@@ -1033,19 +1029,26 @@ async function applyRankedMatchSettlement(
 	await deps.state.putElo({ ...winnerElo, elo: newWinnerElo, wins: winnerElo.wins + 1 });
 	await deps.state.putElo({ ...loserElo, elo: newLoserElo, losses: loserElo.losses + 1 });
 
+	const activationBlock = deps.runtime.rankedRuneActivationBlock;
+	const useNetworkRewards = deps.runtime.stage === 'mainnet'
+		&& activationBlock !== undefined && op.blockNum >= activationBlock;
+	const economy = getRuneEconomy(deps.runtime.stage);
+	const winnerRune = useNetworkRewards ? economy.p2pWinRune : RUNE_WIN_RANKED;
+	const loserRune = useNetworkRewards ? economy.p2pLossRune : RUNE_LOSS_RANKED;
+
 	const winnerRuneResult = await applyP2PRankedRuneCredit(op, deps, {
 		account: details.winner,
 		matchId: details.matchId,
-		requestedAmount: RUNE_WIN_RANKED,
+		requestedAmount: winnerRune,
 		role: 'winner',
 	});
 	if (winnerRuneResult) return winnerRuneResult;
 
-	if (RUNE_LOSS_RANKED > 0) {
+	if (loserRune > 0) {
 		const loserRuneResult = await applyP2PRankedRuneCredit(op, deps, {
 			account: loserAccount,
 			matchId: details.matchId,
-			requestedAmount: RUNE_LOSS_RANKED,
+			requestedAmount: loserRune,
 			role: 'loser',
 		});
 		if (loserRuneResult) return loserRuneResult;
@@ -2301,6 +2304,7 @@ export async function autoFinalizeExpiredCommits(
 ): Promise<number> {
 	// Only finalize commits whose deadline block <= currentBlock AND currentBlock <= LIB
 	if (currentBlock > ctx.lastIrreversibleBlock) return 0;
+	if (checkReplayActionCapability(deps.runtime, 'pack_reveal', currentBlock).status === 'rejected') return 0;
 
 	const expired = await deps.state.getUnrevealedCommitsBefore(currentBlock);
 	let finalized = 0;

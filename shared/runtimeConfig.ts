@@ -14,7 +14,7 @@ import {
 	type ProtocolPhaseId,
 	type ProtocolPhasePolicy,
 	type ProtocolRuntimeFingerprint,
-} from './protocolPhase';
+} from './protocolPhase.ts';
 
 export {
 	PROTOCOL_PHASE_IDS,
@@ -32,7 +32,7 @@ export {
 	type ProtocolRuntimeFingerprint,
 	type SettlementScope,
 	type WalletPolicy,
-} from './protocolPhase';
+} from './protocolPhase.ts';
 
 export const RAGNAROK_CLOSED_BETA_CUTOVER_CHECK_IDS = [
 	'testnet_profile',
@@ -89,6 +89,8 @@ export type RagnarokRuntimeConfig = {
 	readonly seasonStart: string;
 	readonly indexStartBlock: number;
 	readonly legacyCampaignResultLastBlock?: number;
+	readonly legacyPackMarketLastBlock?: number;
+	readonly rankedRuneActivationBlock?: number;
 	readonly closedBetaNftLoxCollectionProof: boolean;
 	readonly closedBetaHiveKeychainSmoke: boolean;
 	readonly closedBetaTwoBrowserP2PSmoke: boolean;
@@ -132,6 +134,8 @@ export type RagnarokRuntimeEnv = Partial<Record<
 	| 'VITE_SEASON_START'
 	| 'VITE_RAGNAROK_INDEX_START_BLOCK'
 	| 'VITE_RAGNAROK_LEGACY_CAMPAIGN_RESULT_LAST_BLOCK'
+	| 'VITE_RAGNAROK_LEGACY_PACK_MARKET_LAST_BLOCK'
+	| 'VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK'
 	| 'RAGNAROK_PROTOCOL_ID'
 	| 'RAGNAROK_RESET_EPOCH'
 	| 'RAGNAROK_ADMIN_OPERATOR_ACCOUNT'
@@ -314,6 +318,8 @@ export function resolveRagnarokRuntimeConfig(env: RagnarokRuntimeEnv): RagnarokR
 			env.VITE_RAGNAROK_LEGACY_CAMPAIGN_RESULT_LAST_BLOCK,
 			'VITE_RAGNAROK_LEGACY_CAMPAIGN_RESULT_LAST_BLOCK',
 		),
+		legacyPackMarketLastBlock: optionalPositiveInteger(env.VITE_RAGNAROK_LEGACY_PACK_MARKET_LAST_BLOCK, 'VITE_RAGNAROK_LEGACY_PACK_MARKET_LAST_BLOCK'),
+		rankedRuneActivationBlock: optionalPositiveInteger(env.VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK, 'VITE_RAGNAROK_RANKED_RUNE_ACTIVATION_BLOCK'),
 		closedBetaNftLoxCollectionProof: evidenceFlag(env.RAGNAROK_NFTLOX_COLLECTION_PROOF),
 		closedBetaHiveKeychainSmoke: evidenceFlag(env.RAGNAROK_HIVE_KEYCHAIN_SMOKE),
 		closedBetaTwoBrowserP2PSmoke: evidenceFlag(env.RAGNAROK_P2P_TWO_BROWSER_SMOKE),
@@ -418,11 +424,31 @@ export function buildRagnarokRuntimeEvidence(config: RagnarokRuntimeConfig): Rag
 			seasonStart: config.seasonStart,
 			indexStartBlock: config.indexStartBlock,
 			legacyCampaignResultLastBlock: phaseId === 'local-gameplay-v1' ? undefined : config.legacyCampaignResultLastBlock ?? 0,
+			legacyPackMarketLastBlock: phaseId === 'hive-testnet-v1' ? config.legacyPackMarketLastBlock ?? 0 : undefined,
+			rankedRuneActivationBlock: phaseId === 'mainnet-v1' ? config.rankedRuneActivationBlock : undefined,
 		}),
 		seasonStart: config.seasonStart,
 		indexStartBlock: config.indexStartBlock,
 		storageNamespace: getRagnarokStorageNamespace(config),
 		qaFullCatalogEnabled: isQaFullCatalogEntitlementEnabled(config),
+	};
+}
+
+export function buildRagnarokBundleProfile(config: RagnarokRuntimeConfig, mode: string) {
+	return {
+		mode,
+		fingerprint: buildRagnarokRuntimeEvidence(config).runtimeFingerprint.representation,
+		collectionId: config.collectionId,
+		nftLoxProtocolId: config.nftLoxProtocolId,
+		adminAccount: config.adminAccount,
+		adminOperatorAccount: config.adminOperatorAccount,
+		genesisAccount: config.genesisAccount,
+		treasuryAccount: config.treasuryAccount,
+		indexAccount: config.indexAccount,
+		indexerUrl: config.indexerUrl,
+		artIndexerUrl: config.artIndexerUrl,
+		nftArtBaseUrl: config.nftArtBaseUrl,
+		externalUrlBase: config.externalUrlBase,
 	};
 }
 

@@ -236,9 +236,8 @@ async function runExternalGameEnded(_event: GameEndedEvent): Promise<void> {
 	const gameState = useGameStore.getState().gameState;
 	if (!gameState || gameState.gamePhase !== 'game_over') return;
 
-	// This function is the external settlement callback only. The router invokes
-	// it for F2/F3; F1 peer matches return through local IndexedDB before this
-	// function can reach any Hive packaging dependency.
+	// The terminal router calls the Hive packaging path only in the profile
+	// that allows official ranking.
 	const runtimeConfig = getRagnarokNetworkConfig();
 
 	if (!isBlockchainPackagingEnabled()) return;

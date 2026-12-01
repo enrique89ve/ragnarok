@@ -3,6 +3,7 @@ import {
 	PROTOCOL_PHASE_POLICIES,
 	checkProtocolCapability,
 	createProtocolRuntimeFingerprint,
+	parseProtocolRuntimeFingerprint,
 	getProtocolPhaseId,
 	resolveProtocolPhasePolicy,
 	resolveWalletInvocationAuthMode,
@@ -109,5 +110,21 @@ describe('protocol phase profiles', () => {
 		expect(createProtocolRuntimeFingerprint({ ...base, phaseId: 'hive-testnet-v1' }).representation).not.toBe(fingerprint.representation);
 		const historical = createProtocolRuntimeFingerprint({ ...base, phaseId: 'hive-testnet-v1', legacyCampaignResultLastBlock: 100 });
 		expect(historical.representation).not.toBe(createProtocolRuntimeFingerprint({ ...historical, legacyCampaignResultLastBlock: 101 }).representation);
+	});
+
+	it('binds replay cutoffs without rewriting fingerprints that omit them', () => {
+		const base = {
+			stage: 'mainnet', phaseId: 'mainnet-v1', protocolId: 'ragnarok-cards',
+			resetEpoch: 'mainnet-genesis', seasonStart: '2026-06-14T23:28:54Z', indexStartBlock: 109016418,
+		} as const;
+		const previous = createProtocolRuntimeFingerprint(base);
+		const current = createProtocolRuntimeFingerprint({ ...base, rankedRuneActivationBlock: 120_000_000 });
+		const f2 = createProtocolRuntimeFingerprint({ ...base, stage: 'testnet', phaseId: 'hive-testnet-v1', legacyPackMarketLastBlock: 119_999_999 });
+
+		expect(parseProtocolRuntimeFingerprint(previous)).toEqual(previous);
+		expect(parseProtocolRuntimeFingerprint(current)).toEqual(current);
+		expect(parseProtocolRuntimeFingerprint(f2)).toEqual(f2);
+		expect(current.representation).not.toBe(previous.representation);
+		expect(() => parseProtocolRuntimeFingerprint({ ...f2, legacyPackMarketLastBlock: 0 })).toThrow('invalid protocol runtime fingerprint representation');
 	});
 });

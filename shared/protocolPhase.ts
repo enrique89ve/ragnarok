@@ -1,4 +1,4 @@
-import type { RagnarokRuntimePhase, RagnarokNetworkStage } from './runtimeConfig';
+import type { RagnarokRuntimePhase, RagnarokNetworkStage } from './runtimeConfig.ts';
 
 export const PROTOCOL_PHASE_IDS = [
 	'local-gameplay-v1',
@@ -213,6 +213,8 @@ export type ProtocolRuntimeFingerprintInput = {
 	readonly seasonStart: string;
 	readonly indexStartBlock: number;
 	readonly legacyCampaignResultLastBlock?: number;
+	readonly legacyPackMarketLastBlock?: number;
+	readonly rankedRuneActivationBlock?: number;
 };
 
 export type ProtocolRuntimeFingerprint = ProtocolRuntimeFingerprintInput & {
@@ -232,6 +234,8 @@ export function createProtocolRuntimeFingerprint(
 		...(input.legacyCampaignResultLastBlock === undefined ? {} : {
 			legacyCampaignResultLastBlock: input.legacyCampaignResultLastBlock,
 		}),
+		...(input.legacyPackMarketLastBlock === undefined ? {} : { legacyPackMarketLastBlock: input.legacyPackMarketLastBlock }),
+		...(input.rankedRuneActivationBlock === undefined ? {} : { rankedRuneActivationBlock: input.rankedRuneActivationBlock }),
 	};
 	return {
 		...normalized,
@@ -243,11 +247,17 @@ export function createProtocolRuntimeFingerprint(
 			normalized.seasonStart,
 			normalized.indexStartBlock,
 			...(normalized.legacyCampaignResultLastBlock === undefined ? [] : [normalized.legacyCampaignResultLastBlock]),
+			...(normalized.legacyPackMarketLastBlock === undefined ? [] : [{ legacyPackMarketLastBlock: normalized.legacyPackMarketLastBlock }]),
+			...(normalized.rankedRuneActivationBlock === undefined ? [] : [{ rankedRuneActivationBlock: normalized.rankedRuneActivationBlock }]),
 		]),
 	};
 }
 
 export type ProtocolFingerprintValidationError = Error & { code: 'fingerprint_mismatch' };
+
+function isOptionalBlock(value: unknown, minimum: number): value is number | undefined {
+	return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum);
+}
 
 export function parseProtocolRuntimeFingerprint(value: unknown): ProtocolRuntimeFingerprint {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -258,13 +268,16 @@ export function parseProtocolRuntimeFingerprint(value: unknown): ProtocolRuntime
 	const candidate = value as Record<string, unknown>;
 	const stages: readonly RagnarokNetworkStage[] = ['local', 'testnet', 'mainnet'];
 	const lastLegacyBlock = candidate.legacyCampaignResultLastBlock;
+	const { legacyPackMarketLastBlock, rankedRuneActivationBlock } = candidate;
 	if (!stages.includes(candidate.stage as RagnarokNetworkStage)
 		|| !PROTOCOL_PHASE_IDS.includes(candidate.phaseId as ProtocolPhaseId)
 		|| typeof candidate.protocolId !== 'string' || candidate.protocolId.length === 0
 		|| typeof candidate.resetEpoch !== 'string' || candidate.resetEpoch.length === 0
 		|| typeof candidate.seasonStart !== 'string' || candidate.seasonStart.length === 0
 		|| typeof candidate.indexStartBlock !== 'number' || !Number.isInteger(candidate.indexStartBlock) || candidate.indexStartBlock < 1
-		|| (lastLegacyBlock !== undefined && (typeof lastLegacyBlock !== 'number' || !Number.isSafeInteger(lastLegacyBlock) || lastLegacyBlock < 0))
+		|| !isOptionalBlock(lastLegacyBlock, 0)
+		|| !isOptionalBlock(legacyPackMarketLastBlock, 0)
+		|| !isOptionalBlock(rankedRuneActivationBlock, 1)
 		|| typeof candidate.representation !== 'string') {
 		const error = new Error('invalid protocol runtime fingerprint') as ProtocolFingerprintValidationError;
 		error.code = 'fingerprint_mismatch';
@@ -278,6 +291,8 @@ export function parseProtocolRuntimeFingerprint(value: unknown): ProtocolRuntime
 		seasonStart: candidate.seasonStart,
 		indexStartBlock: candidate.indexStartBlock,
 		legacyCampaignResultLastBlock: lastLegacyBlock,
+		legacyPackMarketLastBlock,
+		rankedRuneActivationBlock,
 	});
 	if (fingerprint.representation !== candidate.representation) {
 		const error = new Error('invalid protocol runtime fingerprint representation') as ProtocolFingerprintValidationError;

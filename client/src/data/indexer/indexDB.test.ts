@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createRuntimeDatabaseName } from '../../game/config/networkConfig';
+import { createReplayProjectionDatabaseName } from '../../game/config/networkConfig';
 import {
 	applyOptimisticElo,
 	closeIndexDBForTests,
@@ -11,7 +11,7 @@ import {
 	putSyncMeta,
 } from './indexDB';
 
-const INDEX_DB = createRuntimeDatabaseName('index-v1');
+const INDEX_DB = createReplayProjectionDatabaseName('index-v1');
 
 beforeEach(async () => {
 	closeIndexDBForTests();

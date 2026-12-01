@@ -16,6 +16,16 @@ describe('protocol capability gates', () => {
 		expect(checkProtocolActionCapability(runtime, 'pack_burn')).toEqual({ status: 'allowed' });
 	});
 
+	it.each(['match_anchor', 'match_result'] as const)('requires official ranking for %s', action => {
+		const closedBeta = { ...RAGNAROK_RUNTIME_CONFIGS.testnet, resetEpoch: 'closed-beta' };
+
+		expect(checkRuntimeCapability(closedBeta, 'hiveBroadcast')).toEqual({ status: 'allowed' });
+		expect(checkProtocolActionCapability(closedBeta, action)).toEqual({
+			status: 'rejected', code: 'capability_disabled', capability: 'officialRanking', phaseId: 'hive-testnet-v1',
+		});
+		expect(checkProtocolActionCapability(RAGNAROK_RUNTIME_CONFIGS.mainnet, action)).toEqual({ status: 'allowed' });
+	});
+
 	it('covers every market and pack action in local gameplay', () => {
 		const runtime = RAGNAROK_RUNTIME_CONFIGS.local;
 		for (const action of ['market_list', 'market_unlist', 'market_buy', 'market_offer', 'market_accept', 'market_reject'] as const) {

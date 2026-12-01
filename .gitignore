@@ -168,6 +168,7 @@ __tests__/
 !server/services/indexerShutdown.test.ts
 !server/services/pgStateAdapter.test.ts
 !server/viteLogger.test.ts
+!server/static.test.ts
 !client/src/game/match/modes/p2p/lifecycle.test.ts
 !client/src/game/runtime/phaseCapabilityGate.test.ts
 !client/src/game/runtime/landscapeExperience.test.ts
