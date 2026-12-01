@@ -28,7 +28,7 @@ import {
 	selectPlayerHand,
 	EMPTY_HAND,
 } from './gameStore';
-import { applyGameCommand, GAME_COMMAND_TYPES } from '../core/commands';
+import { applyGameCommand, applyOpponentCommand, GAME_COMMAND_TYPES, type PokerCardTimingContext } from '../core/commands';
 import { GameEventBus } from '@/core/events/GameEventBus';
 import { CombatEventBus, type DamageResolvedEvent, type ImpactPhaseEvent } from '../services/CombatEventBus';
 import { adaptCombatBusToVisual } from '../combat/vfx/adaptCombatBusToVisual';
@@ -42,6 +42,8 @@ import { initializeGame, initializeGameSeeded, processAITurn } from '../utils/ga
 import { createSeededIdGen, createSeededRng } from '../utils/seededRng';
 import type { CardData, CardInstance, GameState, HeroClass, Player } from '../types';
 import { flipGameState } from '../engine/wireHash';
+import { serializeGameState } from '../engine/stateSerializer';
+import norseArmorCards from '../data/cardRegistry/sets/norse/armorCards';
 import {
 	shouldBootstrapCampaignBoard,
 	syncCampaignActiveRealm,
@@ -668,6 +670,148 @@ describe('campaign board bootstrap guard', () => {
 	});
 });
 
+
+describe('Berserker armor penetration', () => {
+	const timing = {
+		combatId: 'berserker-combat',
+		phase: 'pre_flop',
+		playerId: 'player',
+		opponentId: 'opponent',
+		activePlayerId: 'player',
+		turnId: 'berserker-combat:pre_flop:player:0',
+		turnDeadlineAtMs: 10_000,
+	} as const;
+
+	const berserkerCards = norseArmorCards.filter(card => card.setId === 'berserker');
+	const createBerserkerState = (armor = 12) => {
+		let state: GameState = {
+			...createPlayerTurnSetupState([]),
+			players: {
+				player: createAiPlayer('player', {
+					heroClass: 'warrior',
+					mana: { current: 10, max: 10, overloaded: 0, pendingOverload: 0 },
+					hand: berserkerCards.map(card => createAiCardInstance({ instanceId: String(card.id), card })),
+					battlefield: ['first', 'second', 'third'].map(instanceId => createAiCardInstance({
+						instanceId, canAttack: true, isSummoningSick: false,
+						card: createAiMinionCard({ attack: 6 }),
+						currentAttack: 6,
+					})),
+				}),
+				opponent: createAiPlayer('opponent', { heroArmor: armor }),
+			},
+		};
+		for (const card of berserkerCards) {
+			const equip = applyGameCommand(state, { type: GAME_COMMAND_TYPES.playCard, cardId: String(card.id) });
+			expect(equip.status).toBe('applied');
+			state = equip.state;
+		}
+		return state;
+	};
+
+	it('caps Berserker penetration per Poker turn and rearms when that turn ID changes', () => {
+		const state = createBerserkerState(20);
+		const attack = (before: GameState, attackerId: string, pokerCombat: PokerCardTimingContext = timing) =>
+			applyGameCommand(before, { type: GAME_COMMAND_TYPES.attack, attackerId }, { pokerCombat, nowMs: 9_999 });
+
+		const first = attack(state, 'first');
+		expect(first.status).toBe('applied');
+		expect(first.state.players.opponent).toMatchObject({ heroHealth: 27, heroArmor: 17 });
+		expect(first.state.players.player.berserkerPenetration).toEqual({
+			turnId: timing.turnId, hitsUsed: 1,
+		});
+		expect(first.effects).toContainEqual(expect.objectContaining({
+			type: 'damage_resolved',
+			data: expect.objectContaining({ actualDamage: 3, sourceId: 'first' }),
+		}));
+
+		const second = attack(first.state, 'second');
+		expect(second.status).toBe('applied');
+		expect(second.state.players.opponent).toMatchObject({ heroHealth: 27, heroArmor: 11 });
+
+		const third = attack(second.state, 'third', { ...timing, turnId: 'poker-next-turn' });
+		expect(third.status).toBe('applied');
+		expect(third.state.turnNumber).toBe(state.turnNumber);
+		expect(third.state.players.opponent).toMatchObject({ heroHealth: 24, heroArmor: 8 });
+	});
+
+	it('shares the same Poker turn use between an individual attack and a following frontline attack', () => {
+		const state = createBerserkerState(20);
+		const deps = { pokerCombat: timing, nowMs: 9_999, rng: () => 0.5 };
+		const first = applyGameCommand(state, { type: GAME_COMMAND_TYPES.attack, attackerId: 'first' }, deps);
+		expect(first.status).toBe('applied');
+		expect(first.state.players.opponent).toMatchObject({ heroHealth: 27, heroArmor: 17 });
+
+		const frontline = applyGameCommand(first.state, {
+			type: GAME_COMMAND_TYPES.frontlineAttack, mode: 'hero', actionId: 'frontline-after-penetration',
+		}, deps);
+		expect(frontline.status).toBe('applied');
+		expect(frontline.state.players.opponent).toMatchObject({ heroHealth: 27, heroArmor: 5 });
+		expect(frontline.state.players.player.berserkerPenetration).toEqual(first.state.players.player.berserkerPenetration);
+	});
+
+	it('caps Berserker penetration at the damage of a smaller hit', () => {
+		const state = createBerserkerState(8);
+		state.players.player.battlefield[0].currentAttack = 2;
+		const result = applyGameCommand(state, { type: GAME_COMMAND_TYPES.attack, attackerId: 'first' });
+
+		expect(result.status).toBe('applied');
+		expect(result.state.players.opponent).toMatchObject({ heroHealth: 28, heroArmor: 8 });
+		expect(result.state.players.player.berserkerPenetration).toMatchObject({ hitsUsed: 1 });
+	});
+
+	it('keeps one Berserker use across a frontline redirected by Taunt and both P2P views', () => {
+		const state = createBerserkerState();
+		state.players.opponent.battlefield = [createAiCardInstance({
+			instanceId: 'taunt',
+			card: createAiMinionCard({ attack: 0, health: 1, keywords: ['taunt'] }),
+			currentAttack: 0,
+			currentHealth: 1,
+			isTaunt: true,
+		})];
+		const command = { type: GAME_COMMAND_TYPES.frontlineAttack, mode: 'hero', actionId: 'berserker-frontline' } as const;
+		const deps = { pokerCombat: timing, nowMs: 9_999, rng: () => 0.5 };
+		const local = applyGameCommand(state, command, deps);
+		const remote = applyOpponentCommand(flipGameState(state), command, {
+			...deps,
+			pokerCombat: { ...timing, playerId: 'opponent', opponentId: 'player' },
+		});
+		expect(local.status).toBe('applied');
+		expect(remote.status).toBe('applied');
+		expect(local.state.players.opponent.battlefield).toHaveLength(0);
+		expect(local.state.players.opponent).toMatchObject({ heroHealth: 27, heroArmor: 3 });
+		expect(serializeGameState(local.state)).toBe(serializeGameState(flipGameState(remote.state)));
+	});
+
+	it('saves the Berserker use against an unarmored hero and requires all three pieces', () => {
+		const state = createBerserkerState(0);
+		const attack = (before: GameState, attackerId: string) =>
+			applyGameCommand(before, { type: GAME_COMMAND_TYPES.attack, attackerId });
+		const unarmored = attack(state, 'first');
+		expect(unarmored.state.players.opponent).toMatchObject({ heroHealth: 24, heroArmor: 0 });
+		expect(unarmored.state.players.player.berserkerPenetration).toBeUndefined();
+
+		unarmored.state.players.opponent.heroArmor = 10;
+		const armored = attack(unarmored.state, 'second');
+		expect(armored.state.players.opponent).toMatchObject({ heroHealth: 21, heroArmor: 7 });
+
+		const incomplete = createBerserkerState(10);
+		incomplete.players.player.armorGear = { ...incomplete.players.player.armorGear, greaves: undefined };
+		const ordinary = attack(incomplete, 'first');
+		expect(ordinary.state.players.opponent).toMatchObject({ heroHealth: 30, heroArmor: 4 });
+		expect(ordinary.state.players.player.berserkerPenetration).toBeUndefined();
+	});
+
+	it('commits equipped armor and Berserker usage to the serialized Cards state', () => {
+		const state = createBerserkerState();
+		const serialized = serializeGameState(state);
+		const player = state.players.player;
+		state.players.player = { ...player, armorGear: { ...player.armorGear, greaves: undefined } };
+		expect(serializeGameState(state)).not.toBe(serialized);
+
+		state.players.player = { ...player, berserkerPenetration: { turnId: 'cards:1', hitsUsed: 1 } };
+		expect(serializeGameState(state)).not.toBe(serialized);
+	});
+});
 
 describe('committed attacks and presentation', () => {
 	const ready = (instanceId: string) => createAiCardInstance({

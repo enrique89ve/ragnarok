@@ -104,6 +104,16 @@ function serializePlayer(player: Player, fatigueCounter: number): string {
 	parts.push('"hand":[' + player.hand.map(c => serializeCardInstance(c)).join(',') + ']');
 	parts.push('"health":' + (player.heroHealth ?? player.health ?? 100));
 	parts.push('"heroArmor":' + (player.heroArmor ?? 0));
+	const gear = player.armorGear;
+	if (gear && (gear.helm || gear.chest || gear.greaves)) {
+		const equipped = [gear.helm, gear.chest, gear.greaves].map(piece =>
+			piece ? [piece.id, piece.setId ?? null, piece.armorValue] : null,
+		);
+		parts.push('"armorGear":' + canonicalValue(equipped));
+	}
+	if (player.berserkerPenetration) {
+		parts.push('"berserkerPenetration":' + canonicalValue(player.berserkerPenetration));
+	}
 	parts.push('"heroClass":' + escapeJsonString(player.heroClass ?? 'neutral'));
 	parts.push('"id":' + escapeJsonString(player.id ?? ''));
 	parts.push('"mana":{"current":' + (player.mana?.current ?? 0) + ',"max":' + (player.mana?.max ?? 0) + ',"overloaded":' + (player.mana?.overloaded ?? 0) + ',"pendingOverload":' + (player.mana?.pendingOverload ?? 0) + '}');

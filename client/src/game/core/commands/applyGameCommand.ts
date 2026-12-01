@@ -479,7 +479,9 @@ function applyAttackCommandInPerspective(
 	// VPN/reconnect or from different browser CSPRNG streams.
 	const attackId = [command.attackerId, command.defenderId ?? 'opponent-hero', state.turnNumber, attacker.attacksPerformed ?? 0].join(':');
 	const attackEffectIdGen = createSeededIdGen(attackId, 'attack-effects');
-	const newState = processAttack(state, command.attackerId, command.defenderId, deps.rng, attackEffectIdGen);
+	const newState = processAttack(
+		state, command.attackerId, command.defenderId, deps.rng, attackEffectIdGen, deps.pokerCombat?.turnId ?? undefined,
+	);
 	if (newState === state) {
 		return finish(ignoredGameCommand(state, 'attack produced no state change', [
 			{ type: 'clear_selection', selection: 'attacking_card' },
@@ -611,6 +613,7 @@ function applyFrontlineAttackCommand(
 		deps.rng ?? cryptoRng,
 		createSeededIdGen(command.actionId, 'frontline-attack-effects'),
 		command.actionId,
+		deps.pokerCombat?.turnId ?? undefined,
 	);
 	if (newState === commandState) return finish(ignoredGameCommand(commandState, 'frontline attack produced no state change'));
 	return finish(appliedGameCommand(newState, [

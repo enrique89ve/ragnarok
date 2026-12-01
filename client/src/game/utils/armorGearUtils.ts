@@ -1,6 +1,29 @@
-import { GameState, ArmorPiece, ArmorSlot, ArmorPassive, GameLogEvent } from '../types';
+import type { GameState, ArmorPiece, ArmorSlot, GameLogEvent, Player } from '../types';
 import { v4 as uuidv4 } from 'uuid';
-import { MAX_ARMOR } from '../constants/gameConstants';
+import { BERSERKER_ARMOR_PENETRATION_LIMITS, MAX_ARMOR } from '../constants/gameConstants';
+
+const ARMOR_SLOTS = ['helm', 'chest', 'greaves'] as const;
+const BERSERKER_SET_ID = 'berserker';
+
+export function getBerserkerArmorPenetration(
+	player: Player,
+	turnId: string,
+	damage: number,
+	defenderArmor: number,
+) {
+	if (damage <= 0 || defenderArmor <= 0) return null;
+	if (!ARMOR_SLOTS.every(slot => player.armorGear?.[slot]?.setId === BERSERKER_SET_ID)) return null;
+
+	const previous = player.berserkerPenetration;
+	const hitsUsed = previous?.turnId === turnId ? previous.hitsUsed : 0;
+	const { maxDamagePerHit, maxHitsPerTurn } = BERSERKER_ARMOR_PENETRATION_LIMITS;
+	if (hitsUsed >= maxHitsPerTurn || maxDamagePerHit <= 0) return null;
+
+	return {
+		damage: Math.min(damage, maxDamagePerHit),
+		usage: { turnId, hitsUsed: hitsUsed + 1 },
+	};
+}
 
 export function equipArmorPiece(
 	state: GameState,
@@ -77,10 +100,14 @@ export interface SetBonus {
 	isThreePieceActive: boolean;
 }
 
+const { maxDamagePerHit, maxHitsPerTurn } = BERSERKER_ARMOR_PENETRATION_LIMITS;
 const SET_BONUS_DEFINITIONS: Record<string, { twoPiece: string; threePiece: string }> = {
 	stormcaller: { twoPiece: 'Lightning spells deal +1 damage', threePiece: 'First Lightning spell each turn costs (0)' },
 	valhalla: { twoPiece: 'Spell Damage +1', threePiece: 'Spells cast twice (Echo)' },
-	berserker: { twoPiece: 'Hero gains +1 Attack', threePiece: 'Hero attacks ignore armor' },
+	[BERSERKER_SET_ID]: {
+		twoPiece: 'Hero gains +1 Attack',
+		threePiece: `Up to ${maxDamagePerHit} damage from your minion hits bypasses enemy hero armor (${maxHitsPerTurn} per turn).`,
+	},
 	thunderguard: { twoPiece: 'After hero attacks: +1 Armor', threePiece: 'Hero attacks deal damage to adjacent minions' },
 	spectral: { twoPiece: 'On minion death: draw a card', threePiece: 'Deathrattles trigger twice' },
 	abyssal: { twoPiece: 'Freeze lasts +1 turn', threePiece: 'Frozen minions take double damage' },
@@ -94,8 +121,8 @@ export function getActiveSetBonuses(armorGear?: { helm?: ArmorPiece; chest?: Arm
 	if (!armorGear) return [];
 
 	const setCounts: Record<string, number> = {};
-	const slots = [armorGear.helm, armorGear.chest, armorGear.greaves];
-	for (const piece of slots) {
+	for (const slot of ARMOR_SLOTS) {
+		const piece = armorGear[slot];
 		if (piece?.setId) {
 			setCounts[piece.setId] = (setCounts[piece.setId] || 0) + 1;
 		}

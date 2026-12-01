@@ -30,7 +30,7 @@ import { summonColossalParts } from './mechanics/colossalUtils';
 import { performTurnStartResets } from './resetUtils';
 import { hasEcho, createEchoCopy, expireEchoCardsAtEndOfTurn } from './mechanics/echoUtils';
 import { processAfterAttackEffects, processAfterHeroAttackEffects } from './mechanics/afterAttackUtils';
-import { dealDamage, dealDamageToAllEnemyMinions, dealDamageToAllMinions, dealDamageToHero } from './effects/damageUtils';
+import { dealDamage, dealDamageToAllEnemyMinions, dealDamageToAllMinions, dealDamageToHero, dealMinionAttackDamageToHero } from './effects/damageUtils';
 import { MAX_ARMOR, MAX_BATTLEFIELD_SIZE, MAX_MANA } from '../constants/gameConstants';
 import { removeKeyword, hasKeyword, getKeywords } from './cards/keywordUtils';
 import { canMagnetize, applyMagnetization, isValidMagneticTarget } from './mechanics/magneticUtils';
@@ -2266,7 +2266,7 @@ function processAttackForOpponent(
       // Calculate attack with status effects using type guard
       const attackDamage = getEffectiveAttack(attacker);
 
-      newState = dealDamageToHero(newState, 'player', attackDamage, undefined, 'opponent', attacker.instanceId);
+      newState = dealMinionAttackDamageToHero(newState, 'opponent', attacker, attackDamage);
 
       // Apply Burn self-damage if attacker is burning
       if (attacker.isBurning) {
@@ -2534,8 +2534,11 @@ export function processAttack(
   defenderInstanceId?: string, // If undefined, attack is directed at the opponent's hero
   rng: () => number = getCardsRng(),
   idGen: () => string = cryptoIdGen,
+  pokerTurnId?: string,
 ): GameState {
-	return withCardsRng(rng, () => withCardsIdGen(idGen, () => processAttackUnbound(state, attackerInstanceId, defenderInstanceId, rng, idGen)));
+	return withCardsRng(rng, () => withCardsIdGen(idGen, () => processAttackUnbound(
+		state, attackerInstanceId, defenderInstanceId, rng, idGen, pokerTurnId,
+	)));
 }
 
 function processAttackUnbound(
@@ -2544,6 +2547,7 @@ function processAttackUnbound(
   defenderInstanceId: string | undefined,
   rng: () => number,
   idGen: () => string,
+  pokerTurnId: string | undefined,
 ): GameState {
   // Add comprehensive logging
 
@@ -2612,7 +2616,7 @@ function processAttackUnbound(
     // This ensures armor is properly handled
     const attackerAttackVal = getEffectiveAttack(attacker);
     if (attackerAttackVal !== undefined && attackerAttackVal > 0) {
-      newState = dealDamageToHero(newState, 'opponent', attackerAttackVal, attacker.card.id as number | undefined, 'player', attacker.instanceId);
+      newState = dealMinionAttackDamageToHero(newState, 'player', attacker, attackerAttackVal, pokerTurnId);
       newState = applyLifestealHealing(newState, attacker, attackerAttackVal, 'player');
     }
 
@@ -3252,6 +3256,7 @@ export function resolveFrontlineAttacks(
 	rng: () => number,
 	idGen: () => string,
 	actionId: string,
+	pokerTurnId?: string,
 ): { state: GameState; attacks: ResolvedAttack[] } {
 	const attacks: ResolvedAttack[] = [];
 	let current = state;
@@ -3272,7 +3277,7 @@ export function resolveFrontlineAttacks(
 		) : undefined;
 		if (!defender && !isValidRushTarget(attacker, 'hero')) continue;
 
-		const next = processAttack(current, attacker.instanceId, defender?.instanceId, rng, idGen);
+		const next = processAttack(current, attacker.instanceId, defender?.instanceId, rng, idGen, pokerTurnId);
 		if (next === current) continue;
 		attacks.push(describeCardAttack(current, next, attacker, defender, 'player', `${actionId}:${attacks.length}`));
 		current = next;

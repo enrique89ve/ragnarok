@@ -4,6 +4,11 @@ export const MAX_HAND = 6 as const;
 export const MAX_MANA = 10 as const;
 export const MAX_ARMOR = 30 as const;
 
+export const BERSERKER_ARMOR_PENETRATION_LIMITS = {
+	maxDamagePerHit: 3,
+	maxHitsPerTurn: 1,
+} as const;
+
 export type ResourceInvariantSnapshot = Readonly<{
 	 battlefieldCount: number;
 	 handCount: number;

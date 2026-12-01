@@ -20,6 +20,8 @@ import { useUnifiedCombatStore } from '../unifiedCombatStore';
 import { useGameStore } from '../gameStore';
 import { subscribePokerHeroHpProjection } from '../../combat/subscribePokerHeroHpProjection';
 import { createCardInstance } from '../../utils/cards/cardUtils';
+import { armorPieceFromCard } from '../../utils/armorGearUtils';
+import norseArmorCards from '../../data/cardRegistry/sets/norse/armorCards';
 
 function createPet(id: string, currentHealth = 100): PetData {
 	return {
@@ -127,26 +129,37 @@ describe('poker showdown settlement', () => {
 		vi.unstubAllGlobals();
 	});
 
-	it.each([0, 5, 10])('shares %i armor with Frontline and retains HP damage after the all-in refund', armor => {
+	it.each([
+		{ armor: 0, berserker: false, damage: 7, remainingArmor: 0 },
+		{ armor: 5, berserker: false, damage: 2, remainingArmor: 0 },
+		{ armor: 10, berserker: false, damage: 0, remainingArmor: 3 },
+		{ armor: 10, berserker: true, damage: 3, remainingArmor: 6 },
+	])('retains Frontline HP damage after the all-in refund (armor $armor, Berserker $berserker)', ({
+		armor, berserker, damage, remainingArmor,
+	}) => {
 		arrangeRiver(24);
 		const cards = useGameStore.getState().gameState;
 		const minion = createCardInstance({
 			id: 1, name: 'Frontline Monster', type: 'minion', manaCost: 1,
 			attack: 7, health: 3, rarity: 'common', class: 'neutral', description: '',
 		}, 'frontline-monster');
+		const armorGear = berserker ? Object.fromEntries(norseArmorCards
+			.filter(card => card.setId === 'berserker')
+			.map(card => [card.armorSlot, armorPieceFromCard(card)])) : undefined;
 		useGameStore.setState({ gameState: {
 			...cards,
 			players: {
 				player: { ...cards.players.player, heroArmor: 0, battlefield: [] },
-				opponent: { ...cards.players.opponent, battlefield: [{ ...minion, isSummoningSick: false, canAttack: true }] },
+				opponent: {
+					...cards.players.opponent, armorGear,
+					battlefield: [{ ...minion, isSummoningSick: false, canAttack: true }],
+				},
 			},
 		} });
 		const unsubscribe = subscribePokerHeroHpProjection();
 		try {
 			const poker = useUnifiedCombatStore.getState();
 			poker.addPlayerArmor(armor);
-			const damage = Math.max(0, 7 - armor);
-			const remainingArmor = Math.max(0, armor - 7);
 			poker.performPokerAction('player-piece', CombatAction.ATTACK, 24);
 			expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
 				activePlayerId: 'opponent-piece',

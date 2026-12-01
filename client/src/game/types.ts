@@ -911,6 +911,10 @@ export interface Player {
     chest?: ArmorPiece;
     greaves?: ArmorPiece;
   };
+  berserkerPenetration?: {
+    turnId: string;
+    hitsUsed: number;
+  };
   mana: ManaPool;
   health: number;
   maxHealth: number;

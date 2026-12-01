@@ -12,6 +12,7 @@ import { calculateDamageTaken } from './statusEffectUtils';
 import { isMinion, getHealth } from '../cards/typeGuards';
 import { debug } from '../../config/debugConfig';
 import { processArtifactOnHeroDamaged, processArtifactOnLethal } from '../artifactTriggerProcessor';
+import { getBerserkerArmorPenetration } from '../armorGearUtils';
 import { hasKeyword } from '../cards/keywordUtils';
 import { MAX_ARMOR } from '../../constants/gameConstants';
 import { reportCardCommandEvent } from '../../core/commands/cardCommandEvents';
@@ -90,9 +91,33 @@ export function dealDamage(
   }
 }
 
-/**
- * Deal damage to a hero, handling armor absorption
- */
+export function dealMinionAttackDamageToHero(
+	state: GameState,
+	attackerSide: 'player' | 'opponent',
+	attacker: CardInstance,
+	damage: number,
+	turnId = `cards:${state.turnNumber}`,
+): GameState {
+	const defenderSide = attackerSide === 'player' ? 'opponent' : 'player';
+	const source = state.players[attackerSide];
+	const defender = state.players[defenderSide];
+	const penetration = isMinion(attacker.card)
+		? getBerserkerArmorPenetration(source, turnId, damage, defender.heroArmor ?? 0)
+		: null;
+	const sourceCardId = typeof attacker.card.id === 'number' ? attacker.card.id : undefined;
+	const nextState = penetration ? {
+		...state,
+		players: {
+			...state.players,
+			[attackerSide]: { ...source, berserkerPenetration: penetration.usage },
+		},
+	} : state;
+	return dealDamageToHero(
+		nextState, defenderSide, damage, sourceCardId, attackerSide, attacker.instanceId, penetration?.damage,
+	);
+}
+
+/** Deal damage to a hero, handling armor absorption. */
 export function dealDamageToHero(
   state: GameState,
   targetPlayerId: 'player' | 'opponent',
@@ -100,6 +125,7 @@ export function dealDamageToHero(
   sourceCardId?: number,
   sourcePlayerId?: 'player' | 'opponent',
   attackingMinionId?: string,
+  armorPiercing = 0,
 ): GameState {
   let newState: GameState = {
     ...state,
@@ -110,24 +136,11 @@ export function dealDamageToHero(
   newState.players[targetPlayerId] = targetPlayer;
   const healthBefore = targetPlayer.heroHealth ?? targetPlayer.health ?? 0;
 
-  // First check if player has armor
   const armorAmount = targetPlayer.heroArmor || 0;
-  let remainingDamage = amount;
-  let armorAbsorbed = 0;
-
-  // Armor absorbs damage first
+  const armorAbsorbed = armorAmount > 0 ? Math.min(armorAmount, amount - armorPiercing) : 0;
+  const remainingDamage = amount - armorAbsorbed;
   if (armorAmount > 0) {
-    if (armorAmount >= remainingDamage) {
-      // Armor absorbs all damage
-      armorAbsorbed = remainingDamage;
-      targetPlayer.heroArmor = armorAmount - remainingDamage;
-      remainingDamage = 0;
-    } else {
-      // Armor absorbs some damage
-      armorAbsorbed = armorAmount;
-      targetPlayer.heroArmor = 0;
-      remainingDamage = remainingDamage - armorAmount;
-    }
+    targetPlayer.heroArmor = armorAmount - armorAbsorbed;
   }
 
   // Apply remaining damage to health
@@ -140,11 +153,12 @@ export function dealDamageToHero(
     newState = processArtifactOnHeroDamaged(newState, targetPlayerId, remainingDamage);
   }
 
+  const pierceText = armorPiercing > 0 ? ` (${armorPiercing} pierced armor)` : '';
   newState.gameLog.push({
     id: uuidv4(),
     type: 'damage',
     player: sourcePlayerId ?? 'player',
-    text: `${sourcePlayerId ? 'Player ' + sourcePlayerId : 'Something'} dealt ${amount} damage to ${targetPlayerId}'s hero${armorAbsorbed > 0 ? ` (${armorAbsorbed} absorbed by armor)` : ''}.`,
+    text: `${sourcePlayerId ? 'Player ' + sourcePlayerId : 'Something'} dealt ${amount} damage to ${targetPlayerId}'s hero${armorAbsorbed > 0 ? ` (${armorAbsorbed} absorbed by armor)` : ''}${pierceText}.`,
     timestamp: Date.now(),
     turn: newState.turnNumber,
   });
