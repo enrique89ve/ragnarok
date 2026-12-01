@@ -9,6 +9,8 @@ export type PokerCardTimingContext = Readonly<{
 	activePlayerId: string | null;
 	turnId: string | null;
 	turnDeadlineAtMs: number | null;
+	elementAttackBonus?: number;
+	opponentElementAttackBonus?: number;
 }>;
 
 export type PokerCardTimingRejectReason =

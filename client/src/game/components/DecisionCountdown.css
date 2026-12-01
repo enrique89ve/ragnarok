@@ -1,0 +1,22 @@
+.decision-countdown {
+	display: flex;
+	align-items: baseline;
+	gap: 0.25rem;
+	min-width: 4.25rem;
+	justify-content: flex-end;
+	color: var(--gold-300);
+	font-family: var(--type-numeric);
+	font-variant-numeric: tabular-nums;
+}
+
+.decision-countdown span {
+	font-size: 1.8rem;
+	font-weight: 900;
+	line-height: 1;
+}
+
+.decision-countdown small {
+	font-size: 0.58rem;
+	font-weight: 800;
+	letter-spacing: 0.12em;
+}

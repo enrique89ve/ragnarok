@@ -264,7 +264,7 @@ export const wagerCards: any[] = [
 		manaCost: 9,
 		attack: 8,
 		health: 8,
-		description: 'Wager: Showdown damage multiplier is DOUBLED for both players. High risk, high reward.',
+		description: 'Wager: At showdown, double the bonus damage dealt to enemy heroes by minions on both sides.',
 		flavorText: 'When Surtr bets, worlds burn. The only question is whose.',
 		type: 'minion',
 		rarity: 'mythic',

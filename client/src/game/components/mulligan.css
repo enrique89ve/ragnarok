@@ -88,10 +88,9 @@
    The current CardFrame surface keeps attack/health sockets inside the frame,
    so this wrapper must not reserve a second, invisible lower rail. */
 .mulligan-card-wrapper {
-  --mulligan-card-width: 280px;
   position: relative;
   cursor: pointer;
-  width: var(--mulligan-card-width);
+  width: var(--mulligan-card-width, 280px);
   padding-bottom: 0;
 }
 
@@ -524,4 +523,27 @@
     0 calc(100% - 8px),
     0 8px
   );
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .mulligan-chamber--fullscreen.mulligan-chamber--timed {
+    --mulligan-card-width: min(280px, 37dvh);
+  }
+
+  .mulligan-chamber--fullscreen.mulligan-chamber--timed .mulligan-screen-header {
+    margin-bottom: 0.5rem;
+  }
+
+  .mulligan-chamber--fullscreen.mulligan-chamber--timed #mulligan-title {
+    font-size: 2rem;
+  }
+
+  .mulligan-chamber--fullscreen.mulligan-chamber--timed .mulligan-screen-deal {
+    margin-bottom: 0.5rem;
+    padding-block: 0.25rem;
+  }
+
+  .mulligan-chamber--fullscreen.mulligan-chamber--timed .mulligan-screen-waiting {
+    margin-top: 0.5rem;
+  }
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState, useCallback, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { usePokerCombatAdapter, getActionPermissions, getPokerCombatAdapterState } from '../hooks/usePokerCombatAdapter';
+import { usePokerCombatAdapter, getActionPermissions } from '../hooks/usePokerCombatAdapter';
 import { useGameStore } from '../stores/gameStore';
 import { useP2PActions } from '../context/useP2PActions';
 import { GAME_COMMAND_TYPES } from '../core/commands';
@@ -492,6 +492,9 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
     ? !isMulligan && isBettingRound && !combatState.isAllInShowdown && !openingMulliganGatingPoker
     : false;
   const showBettingInteraction = showBettingControls && Boolean(basePermissions?.isMyTurnToAct);
+  const activeHero = showBettingControls && !pauseView && !pokerDecisionView.inputPaused
+    ? pokerDecisionView.displayTurn
+    : undefined;
 	const phaseAllowsFaith = Boolean(combatPhase) && !isMulligan && combatPhase !== CombatPhase.PRE_FLOP;
   const showFaith = phaseAllowsFaith && communityCardsRevealed;
   const showForesight = communityCardsRevealed && !isMulligan && (combatPhase === CombatPhase.FORESIGHT || combatPhase === CombatPhase.DESTINY || combatPhase === CombatPhase.RESOLUTION);
@@ -550,13 +553,12 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
         opponentHand={(gameState?.players?.opponent?.hand ?? []) as CardInstance[]}
         isAllInShowdown={combatState.isAllInShowdown}
         showdownCelebration={showdownCelebration}
-        waitingForOpponent={!!basePermissions?.waitingForOpponent}
+        isActiveHero={activeHero === 'opponent'}
         bossQuipText={bossQuipText}
         bossQuipKey={bossQuipKey}
         bossPortrait={bossPortrait}
         opponentName={opponentPet?.name}
         shakingHero={shakingTargets.has('opponent-hero')}
-        isPlayerTurn={isPlayerTurn}
         onOpponentHeroClick={onOpponentHeroClick}
       />
 
@@ -616,11 +618,10 @@ const UnifiedCombatArena: React.FC<UnifiedCombatArenaProps> = ({
           attack: asExtendedCardData(gameState.players.player.artifact.card).attack || 0,
         } : undefined}
         showdownCelebration={showdownCelebration}
-        isMyTurnToAct={!!basePermissions?.isMyTurnToAct}
+        isActiveHero={activeHero === 'player'}
         playerHandEval={playerHandEval}
         handVisualClass={handVisualClass}
         shakingHero={shakingTargets.has('player-hero')}
-        isPlayerTurn={isPlayerTurn}
         onPlayerHeroClick={onPlayerHeroClick}
         onOpenGearPanel={() => setShowGearPanel(true)}
         onHeroPowerClick={onHeroPowerClick}
@@ -885,6 +886,7 @@ export const RagnarokCombatArena: React.FC<RagnarokCombatArenaProps> = ({ onComb
     heroPowerTargeting,
     weaponUpgraded,
     gameStateMulligan,
+    mulliganDeadlineAtMs,
     sharedBattlefieldRef,
     playerHand,
     selectedCard,
@@ -921,6 +923,7 @@ export const RagnarokCombatArena: React.FC<RagnarokCombatArenaProps> = ({ onComb
     readonly attackerName: string;
     readonly defenderName: string;
   } | null>(null);
+  const firstStrikeShownForCombat = useRef<string | null>(null);
 
   useEffect(() => {
     if (!combatState || !isActive) {
@@ -929,24 +932,20 @@ export const RagnarokCombatArena: React.FC<RagnarokCombatArenaProps> = ({ onComb
     }
 
     const firstStrike = combatState.firstStrike;
-    if (combatState.phase !== CombatPhase.FIRST_STRIKE || !firstStrike || firstStrike.completed) return;
-    if (openingMulliganGatingPoker) return;
+    if (!firstStrike || openingMulliganGatingPoker) return;
+    if (firstStrikeShownForCombat.current === combatState.combatId) return;
+    firstStrikeShownForCombat.current = combatState.combatId;
 
-    setFirstStrikePresentation(current => {
-      if (current?.target === firstStrike.target && current.damage === firstStrike.damage) return current;
-      return {
-        target: firstStrike.target,
-        damage: firstStrike.damage,
-        attackerName: firstStrike.target === 'player'
-          ? combatState.opponent.playerName
-          : combatState.player.playerName,
-        defenderName: firstStrike.target === 'player'
-          ? combatState.player.playerName
-          : combatState.opponent.playerName,
-      };
+    setFirstStrikePresentation({
+      target: firstStrike.target,
+      damage: firstStrike.damage,
+      attackerName: firstStrike.target === 'player'
+        ? combatState.opponent.playerName
+        : combatState.player.playerName,
+      defenderName: firstStrike.target === 'player'
+        ? combatState.player.playerName
+        : combatState.opponent.playerName,
     });
-
-    getPokerCombatAdapterState().completeFirstStrike();
   }, [combatState, isActive, openingMulliganGatingPoker]);
 
   useEffect(() => {
@@ -1728,6 +1727,7 @@ export const RagnarokCombatArena: React.FC<RagnarokCombatArenaProps> = ({ onComb
 
       <MulliganScreen
         mulligan={gameStateMulligan}
+        deadlineAtMs={mulliganDeadlineAtMs}
         playerHand={playerHand}
         onMulliganAction={() => {}}
         snapEntrance={

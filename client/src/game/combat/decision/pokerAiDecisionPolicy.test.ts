@@ -7,6 +7,7 @@ import {
 	type PokerCombatState,
 } from '../../types/PokerCombatTypes';
 import { validatePokerActionIntent } from '../rules/pokerActionRules';
+import { getSmartAIAction } from '../modules/SmartAI';
 import { deriveLegalPokerAiAction } from './pokerAiDecisionPolicy';
 
 function createPet(id: string): PetData {
@@ -153,17 +154,17 @@ describe('deriveLegalPokerAiAction', () => {
 		}).ok).toBe(true);
 	});
 
-	it('raises an undersized AI bet to the minimum legal stake', () => {
+	it('adjusts an undersized AI raise to the minimum after the blinds are matched', () => {
 		const state = createPreFlopAiState();
 
 		const intent = deriveLegalPokerAiAction({
 			combatState: state,
 			aiPlayerId: 'opponent-piece',
-			proposed: { action: CombatAction.ATTACK, betAmount: 0 },
+			proposed: { action: CombatAction.COUNTER_ATTACK, betAmount: 0 },
 		});
 
 		expect(intent).toMatchObject({
-			action: CombatAction.ATTACK,
+			action: CombatAction.COUNTER_ATTACK,
 			hpCommitment: 10,
 			wasAdjusted: true,
 		});
@@ -173,5 +174,50 @@ describe('deriveLegalPokerAiAction', () => {
 			action: intent.action,
 			hpCommitment: intent.hpCommitment,
 		}).ok).toBe(true);
+	});
+});
+
+describe('getSmartAIAction', () => {
+	const config = { aggressiveness: 0.5, bluffFrequency: 0, tightness: 0.6 };
+	const strongHand = [
+		{ suit: 'spades', value: 'A', numericValue: 14 },
+		{ suit: 'hearts', value: 'A', numericValue: 14 },
+	] satisfies PokerCombatState['player']['holeCards'];
+
+	it('checks a weak hand when there is no bet to call on Faith', () => {
+		const state = createPreFlopAiState({
+			phase: CombatPhase.FAITH,
+			currentBet: 0,
+			communityCards: {
+				faith: [
+					{ suit: 'clubs', value: '4', numericValue: 4 },
+					{ suit: 'hearts', value: '9', numericValue: 9 },
+					{ suit: 'clubs', value: 'Q', numericValue: 12 },
+				],
+			},
+		});
+		state.opponent.holeCards = [
+			{ suit: 'spades', value: '2', numericValue: 2 },
+			{ suit: 'hearts', value: '7', numericValue: 7 },
+		];
+
+		expect(getSmartAIAction(state, false, config).action).toBe(CombatAction.DEFEND);
+	});
+
+	it.each([5, 0])('calls with a strong hand when %i HP remains for a short all-in', remainingHp => {
+		const state = createPreFlopAiState({ currentBet: 40, pot: 50 });
+		state.player.hpCommitted = 40;
+		state.opponent.holeCards = strongHand;
+		state.opponent.pet.stats.currentHealth = remainingHp;
+		state.opponent.pet.stats.currentStamina = 0;
+
+		expect(getSmartAIAction(state, false, config).action).toBe(CombatAction.ENGAGE);
+	});
+
+	it('can raise from the big blind after the small blind calls', () => {
+		const state = createPreFlopAiState();
+		state.opponent.holeCards = strongHand;
+
+		expect(getSmartAIAction(state, false, config).action).toBe(CombatAction.COUNTER_ATTACK);
 	});
 });

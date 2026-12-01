@@ -3,6 +3,7 @@ import { describeCardAttack } from './resolvedAttack';
 import { GAME_COMMAND_TYPES, assertNeverCommand, type GameCommand } from './gameCommandTypes';
 import type { CardInstance, GameState } from '../../types';
 import { findCardInstance } from '../../utils/cards/cardUtils';
+import { getAttack } from '../../utils/cards/typeGuards';
 import { hasKeyword } from '../../utils/cards/keywordUtils';
 import { getEffectiveAttack } from '../../utils/effects/statusEffectUtils';
 import { resolveFrontlineAttacks, processAttack, playCard, endTurn } from '../../utils/gameUtils';
@@ -194,6 +195,8 @@ export function applyOpponentCommand(
 					...deps.pokerCombat,
 					playerId: deps.pokerCombat.opponentId,
 					opponentId: deps.pokerCombat.playerId,
+					elementAttackBonus: deps.pokerCombat.opponentElementAttackBonus,
+					opponentElementAttackBonus: deps.pokerCombat.elementAttackBonus,
 				},
 			}
 			: {}),
@@ -333,6 +336,29 @@ function applyGameCommandUnbound(
 	}
 }
 
+function grantPlayedMinionElementAttack(state: GameState, cardId: string, bonus: number): GameState {
+	if (bonus <= 0) return state;
+	const battlefield = state.players.player.battlefield;
+	const index = battlefield.findIndex(card => card.instanceId === cardId);
+	if (index < 0 || battlefield[index].card.type !== 'minion') return state;
+	const minion = battlefield[index];
+	const nextBattlefield = battlefield.slice();
+	nextBattlefield[index] = {
+		...minion,
+		currentAttack: (minion.currentAttack ?? getAttack(minion.card)) + bonus,
+	};
+	return {
+		...state,
+		players: {
+			...state.players,
+			player: {
+				...state.players.player,
+				battlefield: nextBattlefield,
+			},
+		},
+	};
+}
+
 function applyPlayCardCommand(
 	state: GameState,
 	command: Extract<GameCommand, { type: typeof GAME_COMMAND_TYPES.playCard }>,
@@ -383,7 +409,7 @@ function applyPlayCardCommandInPerspective(
 		return finish(ignoredGameCommand(state, 'battlecry target required'));
 	}
 
-	const newState = playCard(
+	const playedState = playCard(
 		state,
 		command.cardId,
 		command.targetId,
@@ -393,9 +419,15 @@ function applyPlayCardCommandInPerspective(
 		deps.rng,
 	);
 
-	if (newState === state) {
+	if (playedState === state) {
 		return finish(ignoredGameCommand(state, 'play card produced no state change'));
 	}
+
+	const newState = grantPlayedMinionElementAttack(
+		playedState,
+		command.cardId,
+		deps.pokerCombat?.elementAttackBonus ?? 0,
+	);
 
 	return finish(appliedGameCommand(newState, [
 		getCardPlayedEffect(cardInstance, newState),

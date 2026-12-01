@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { gsap } from 'gsap';
 import { CardInstance, MulliganState } from '../types';
 import { MulliganCard } from './MulliganCard';
+import { DecisionCountdown } from './DecisionCountdown';
+import { getPokerTurnRemainingSeconds } from '../../../../shared/p2p-wire/pokerTurnClock';
 import { EmberField } from './transitions/EmberField';
 import { MulliganDetailPanel } from './mulligan/MulliganDetailPanel';
 import { MulliganActionBar } from './mulligan/MulliganActionBar';
@@ -37,6 +39,7 @@ interface MulliganScreenProps {
   onMulliganAction: (newState: any) => void;
   /** Local opening hand: skip ghost prime, flip, and button settle beats. */
   snapEntrance?: boolean;
+  deadlineAtMs?: number | null;
 }
 
 const OVERLAY_CLASS = MULLIGAN_OVERLAY_CLASS;
@@ -45,10 +48,28 @@ const SUBTITLE_CLASS = MULLIGAN_SUBTITLE_CLASS;
 
 const MULLIGAN_CARD_START_DELAY = 0;
 
+function MulliganCountdown({ deadlineAtMs }: Readonly<{ deadlineAtMs: number }>) {
+  const [secondsRemaining, setSecondsRemaining] = useState(() =>
+    getPokerTurnRemainingSeconds({ deadlineAtMs, nowMs: Date.now() }),
+  );
+
+  useEffect(() => {
+    const ticker = window.setInterval(() => {
+      const remaining = getPokerTurnRemainingSeconds({ deadlineAtMs, nowMs: Date.now() });
+      setSecondsRemaining(remaining);
+      if (remaining === 0) window.clearInterval(ticker);
+    }, 250);
+    return () => window.clearInterval(ticker);
+  }, [deadlineAtMs]);
+
+  return <DecisionCountdown secondsRemaining={secondsRemaining} />;
+}
+
 export const MulliganScreen: React.FC<MulliganScreenProps> = ({
   mulligan,
   playerHand,
   snapEntrance = false,
+  deadlineAtMs = null,
 }) => {
   const p2pActions = useP2PActions();
   const toggleMulliganCard = useCallback(
@@ -291,18 +312,22 @@ export const MulliganScreen: React.FC<MulliganScreenProps> = ({
     );
   });
 
+  const countdown = mulliganLive && !isWaiting && deadlineAtMs !== null
+    ? <MulliganCountdown key={deadlineAtMs} deadlineAtMs={deadlineAtMs} />
+    : null;
   const header = entranceMotionOff ? (
-    <div className="text-center mb-8">
+    <div className="mulligan-screen-header text-center mb-8">
       <h2 id="mulligan-title" className={TITLE_CLASS}>
         Mulligan
       </h2>
-      <p id="mulligan-subtitle" className={SUBTITLE_CLASS}>
-        Select cards to replace
-      </p>
+      <div className="flex items-center justify-center gap-3">
+        <p id="mulligan-subtitle" className={SUBTITLE_CLASS}>Select cards to replace</p>
+        {countdown}
+      </div>
     </div>
   ) : (
     <motion.div
-      className="mulligan-entrance-header text-center mb-8"
+      className="mulligan-screen-header mulligan-entrance-header text-center mb-8"
       initial={{ opacity: 0, y: -18, scale: 0.94 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ delay: 0, duration: 0.28, ease: 'easeOut' }}
@@ -316,21 +341,21 @@ export const MulliganScreen: React.FC<MulliganScreenProps> = ({
       >
         Mulligan
       </motion.h2>
-      <motion.p
-        id="mulligan-subtitle"
-        className={SUBTITLE_CLASS}
+      <motion.div
+        className="flex items-center justify-center gap-3"
         initial={{ opacity: 0, y: 9 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1, duration: 0.22, ease: 'easeOut' }}
       >
-        Select cards to replace
-      </motion.p>
+        <p id="mulligan-subtitle" className={SUBTITLE_CLASS}>Select cards to replace</p>
+        {countdown}
+      </motion.div>
     </motion.div>
   );
 
   const waitingIndicator = isWaiting ? (
     disableMotion ? (
-      <div className="flex items-center justify-center gap-3 mt-7">
+      <div className="mulligan-screen-waiting flex items-center justify-center gap-3 mt-7">
         <span className="text-[11px] font-bold tracking-[2px] uppercase text-amber-400/65">
           Waiting for opponent…
         </span>
@@ -339,7 +364,7 @@ export const MulliganScreen: React.FC<MulliganScreenProps> = ({
       <AnimatePresence>
         <motion.div
           key={`waiting-indicator`}
-          className="flex items-center justify-center gap-3 mt-7"
+          className="mulligan-screen-waiting flex items-center justify-center gap-3 mt-7"
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
@@ -366,7 +391,7 @@ export const MulliganScreen: React.FC<MulliganScreenProps> = ({
   const panel = entranceMotionOff ? (
     <div className="relative z-2 w-full max-w-255 px-4">
       {header}
-      <div className="mb-10 py-4">
+      <div className="mulligan-screen-deal mb-10 py-4">
         {renderDealRow(cardRow)}
       </div>
       <MulliganActionBar
@@ -386,7 +411,7 @@ export const MulliganScreen: React.FC<MulliganScreenProps> = ({
       transition={{ delay: 0, duration: 0.22, ease: 'easeOut' }}
     >
       {header}
-      <div className="mb-10 py-4">
+      <div className="mulligan-screen-deal mb-10 py-4">
         {renderDealRow(cardRow)}
       </div>
       <MulliganActionBar
@@ -414,7 +439,7 @@ export const MulliganScreen: React.FC<MulliganScreenProps> = ({
   const overlay = (
     <div
       ref={containerRef}
-      className={overlayClass}
+      className={deadlineAtMs === null ? overlayClass : `${overlayClass} mulligan-chamber--timed`}
       style={exitIris.irisOpen ? mulliganIrisDurationStyle : undefined}
       role="dialog"
       aria-modal="true"

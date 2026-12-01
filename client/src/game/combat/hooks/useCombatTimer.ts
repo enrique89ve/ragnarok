@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CombatPhase, CombatAction, PokerCombatState } from '../../types/PokerCombatTypes';
 import { getPokerCombatAdapterState } from '../../hooks/usePokerCombatAdapter';
 import { useGameStore } from '../../stores/gameStore';
@@ -56,7 +56,7 @@ interface UseCombatTimerOptions {
   addHeroBattlePopup?: (params: { action: BattlePopupAction; target: BattlePopupTarget; text: string; subtitle?: string }) => void;
 }
 
-export function useCombatTimer(options: UseCombatTimerOptions): void {
+export function useCombatTimer(options: UseCombatTimerOptions): number | null {
   const { combatState, isActive, updateTimer, isP2PCombat = false, opponentKind = null, sendPokerAction, sendPokerTurnStarted, p2pTransportConnected = true, confirmMulligan, addHeroBattlePopup } = options;
   const announcedTurnIdRef = useRef<string | null>(null);
   const lastTurnProposalRef = useRef<{ readonly turnId: string; readonly sentAtMs: number } | null>(null);
@@ -66,6 +66,7 @@ export function useCombatTimer(options: UseCombatTimerOptions): void {
   // terminal `expired` marker so a rejected/stale send can be retried on the
   // next tick or after transport recovery.
   const timeoutSendPendingTurnIdRef = useRef<string | null>(null);
+  const [visibleMulliganDeadline, setVisibleMulliganDeadline] = useState<{ readonly key: string; readonly deadlineAtMs: number } | null>(null);
   const mulliganDeadlineRef = useRef<{ readonly key: string; readonly deadlineAtMs: number } | null>(null);
   // The adapter API is recreated when its selected combat state changes.
   // Keep the timer loop attached to the logical turn instead of restarting it
@@ -84,15 +85,19 @@ export function useCombatTimer(options: UseCombatTimerOptions): void {
   const cardGameMulliganActive = useGameStore(state => state.gameState?.mulligan?.active);
   const openingMulliganGatingPoker = useGameStore(state => isOpeningMulliganGatingPoker(state.gameState));
 
+  const mulliganKey = combatState?.phase === CombatPhase.MULLIGAN
+    ? `${combatState.combatId}:${combatState.handNumber}`
+    : null;
+
   useEffect(() => {
     if (!combatState || !isActive) return;
-    if (combatState.phase === CombatPhase.MULLIGAN) {
+    if (mulliganKey !== null) {
       if (!cardGameMulliganActive) return;
-      const mulliganKey = `${combatState.combatId}:${combatState.handNumber}`;
       const existingDeadline = mulliganDeadlineRef.current?.key === mulliganKey
         ? mulliganDeadlineRef.current
         : { key: mulliganKey, deadlineAtMs: Date.now() + 60_000 };
       mulliganDeadlineRef.current = existingDeadline;
+      if (isP2PCombat) setVisibleMulliganDeadline(existingDeadline);
       const timer = setInterval(() => {
         const mulligan = useGameStore.getState().gameState?.mulligan;
         if (!mulligan?.active || mulligan.playerReady) return;
@@ -101,7 +106,10 @@ export function useCombatTimer(options: UseCombatTimerOptions): void {
       }, 250);
       return () => clearInterval(timer);
     }
-    mulliganDeadlineRef.current = null;
+    if (mulliganDeadlineRef.current) {
+      mulliganDeadlineRef.current = null;
+      setVisibleMulliganDeadline(null);
+    }
     if (openingMulliganGatingPoker) return;
 
     if (combatState.isAllInShowdown) {
@@ -357,6 +365,7 @@ export function useCombatTimer(options: UseCombatTimerOptions): void {
     };
   }, [
     combatState?.combatId,
+    mulliganKey,
     combatState?.phase,
     combatState?.turnId,
     combatState?.turnDeadlineAtMs,
@@ -373,4 +382,8 @@ export function useCombatTimer(options: UseCombatTimerOptions): void {
     cardGameMulliganActive,
     openingMulliganGatingPoker,
 	]);
+
+  return isP2PCombat && isActive && cardGameMulliganActive && visibleMulliganDeadline?.key === mulliganKey
+    ? visibleMulliganDeadline.deadlineAtMs
+    : null;
 }

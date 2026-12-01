@@ -137,5 +137,5 @@ function getHpCommitmentForAction(action: CombatAction, betAmount: number): numb
 }
 
 function getSafeStake(permissions: ActionPermissions): number {
-	return Math.max(permissions.minBet, Math.min(permissions.maxBetAmount, permissions.minBet));
+	return Math.min(permissions.maxBetAmount, permissions.minBet);
 }

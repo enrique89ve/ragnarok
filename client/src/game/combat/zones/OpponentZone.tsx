@@ -52,13 +52,12 @@ export interface OpponentZoneProps {
 	readonly opponentHand: ReadonlyArray<CardInstance>;
 	readonly isAllInShowdown: boolean;
 	readonly showdownCelebration: ShowdownCelebration | null | undefined;
-	readonly waitingForOpponent: boolean;
+	readonly isActiveHero: boolean;
 	readonly bossQuipText: string | null;
 	readonly bossQuipKey: number;
 	readonly bossPortrait: string | undefined;
 	readonly opponentName: string | undefined;
 	readonly shakingHero: boolean;
-	readonly isPlayerTurn: boolean;
 	readonly onOpponentHeroClick: (() => void) | undefined;
 }
 
@@ -77,13 +76,12 @@ export const OpponentZone: React.FC<OpponentZoneProps> = ({
 	opponentHand,
 	isAllInShowdown,
 	showdownCelebration,
-	waitingForOpponent,
+	isActiveHero,
 	bossQuipText,
 	bossQuipKey,
 	bossPortrait,
 	opponentName,
 	shakingHero,
-	isPlayerTurn,
 	onOpponentHeroClick,
 }) => {
 	const isShowdown = showdownCelebration?.resolution.resolutionType === 'showdown';
@@ -98,9 +96,7 @@ export const OpponentZone: React.FC<OpponentZoneProps> = ({
 	} as React.CSSProperties & Record<'--opponent-visible-hand-count' | '--opponent-hand-count-anchor-x', string>;
 
 	return (
-		<header
-			className={`zone-opp combat-zone combat-zone--opponent ${!isPlayerTurn ? 'turn-active' : ''}`}
-		>
+		<header className="zone-opp combat-zone combat-zone--opponent">
 			{opponentPet && (
 				<div data-hero-role="opponent" className="opponent-hero-container" {...arenaVfxTargetProps(ARENA_VFX_TARGETS.opponentHero)}>
 					<BossQuipBubble
@@ -127,6 +123,7 @@ export const OpponentZone: React.FC<OpponentZoneProps> = ({
 						mana={opponentMana}
 						maxMana={opponentMaxMana}
 						shakingHero={shakingHero}
+						isActiveTurn={isActiveHero}
 					/>
 					<HeroResourceDock owner="opponent" currentMana={opponentMana} maxMana={opponentMaxMana} />
 					<HoleCardsOverlay
@@ -135,7 +132,7 @@ export const OpponentZone: React.FC<OpponentZoneProps> = ({
 						faceDown={!revealedHoleCards}
 						winningCards={showdownCelebration?.winningCards}
 						isShowdown={isShowdown}
-						activeTurn={waitingForOpponent}
+						activeTurn={isActiveHero}
 					/>
 				</div>
 			)}

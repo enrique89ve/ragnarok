@@ -302,6 +302,23 @@ describe('gameCoordinatorRules', () => {
     expect(pet.stats.maxHealth).toBe(120);
     expect(pet.stats.maxStamina).toBe(12);
     expect(pet.stats.currentStamina).toBe(12);
+    expect(pet.stats.element).toBe('neutral');
+  });
+
+  it('carries the chess piece element into the poker pet', () => {
+    const fire = buildPetDataFromChessPiece({
+      piece: makePiece({ id: 'fire-rook', element: 'fire' }),
+      army,
+      resolvePortrait: () => '/portraits/thor.png',
+    });
+    const earth = buildPetDataFromChessPiece({
+      piece: makePiece({ id: 'earth-bishop', type: 'bishop', element: 'earth' }),
+      army,
+      resolvePortrait: () => '/portraits/baldur.png',
+    });
+
+    expect(fire.stats.element).toBe('fire');
+    expect(earth.stats.element).toBe('earth');
   });
 
   it('maps chess game status to canonical winner literal', () => {

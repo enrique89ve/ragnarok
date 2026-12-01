@@ -19,7 +19,6 @@ export type BettingDisabledCause =
 	| { readonly kind: 'waiting_opponent' }
 	| { readonly kind: 'need_min_bet'; readonly minBet: number }
 	| { readonly kind: 'not_enough_hp_to_raise' }
-	| { readonly kind: 'need_stamina_to_call'; readonly toCall: number }
 	| { readonly kind: 'cannot_call'; readonly toCall: number }
 	| { readonly kind: 'cannot_check' }
 	| { readonly kind: 'nothing_to_fold' };
@@ -60,9 +59,6 @@ export function bettingDisabledCause(input: {
 		return { kind: 'not_enough_hp_to_raise' };
 	}
 	if (input.kind === 'call') {
-		if (input.availableHP <= 0) {
-			return { kind: 'need_stamina_to_call', toCall: input.toCall };
-		}
 		return { kind: 'cannot_call', toCall: input.toCall };
 	}
 	if (input.kind === 'check') return { kind: 'cannot_check' };
@@ -78,8 +74,6 @@ export function bettingDisabledCopy(cause: BettingDisabledCause): string {
 			return `Need ${cause.minBet} HP of stamina to bet.`;
 		case 'not_enough_hp_to_raise':
 			return 'Not enough HP left to raise.';
-		case 'need_stamina_to_call':
-			return `Need stamina to call ${cause.toCall} HP. Fold is still open.`;
 		case 'cannot_call':
 			return `Cannot call ${cause.toCall} HP.`;
 		case 'cannot_check':

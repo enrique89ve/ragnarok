@@ -94,6 +94,7 @@ export interface UseRagnarokCombatControllerReturn {
   weaponUpgraded: boolean;
   mulliganActive: boolean | undefined;
   gameStateMulligan: any;
+  mulliganDeadlineAtMs: number | null;
   
   aiResponseInProgressRef: React.MutableRefObject<boolean>;
   sharedBattlefieldRef: React.RefObject<HTMLDivElement | null>;
@@ -197,7 +198,7 @@ export function useRagnarokCombatController(
     processMode: pokerTurnProcessMode,
   });
 
-  useCombatTimer({
+  const mulliganDeadlineAtMs = useCombatTimer({
     combatState,
     // The absolute Poker deadline belongs to the combat state, not the
     // transport. Disconnects lock input/phase advancement, but never pause or
@@ -269,12 +270,17 @@ export function useRagnarokCombatController(
   const isPlayerTurn = combatState
     ? pokerDecisionView.localCanAct && !isP2PActionLocked
     : currentTurn === 'player';
-  const isOpponentTargetable: boolean = !!(isPlayerTurn && (!!attackingCard || !!heroTargetMode ||
-    (!!selectedCard && (selectedCard.card.type === 'spell' ||
-      (selectedCard.card.type === 'minion' && hasKeyword(selectedCard, 'battlecry'))))));
-  const isPlayerTargetable: boolean = !!(isPlayerTurn &&
-    (!!selectedCard && (selectedCard.card.type === 'spell' ||
-      (selectedCard.card.type === 'minion' && hasKeyword(selectedCard, 'battlecry')))));
+  const targetedPower = heroPowerTargeting?.active ? heroPowerTargeting : null;
+  const cardNeedsTarget = Boolean(selectedCard && (
+    selectedCard.card.type === 'spell'
+    || (selectedCard.card.type === 'minion' && hasKeyword(selectedCard, 'battlecry'))
+  ));
+  const isOpponentTargetable = isPlayerTurn && (targetedPower
+    ? isValidTargetForHeroPower(targetedPower.targetType, { isMinion: false, isHero: true, isFriendly: false })
+    : Boolean(attackingCard || heroTargetMode || cardNeedsTarget));
+  const isPlayerTargetable = isPlayerTurn && (targetedPower
+    ? isValidTargetForHeroPower(targetedPower.targetType, { isMinion: false, isHero: true, isFriendly: true })
+    : cardNeedsTarget);
   
   const selectCard = useGameStore(state => state.selectCard);
   const dispatchPlayCardCommand = useCallback((
@@ -513,19 +519,14 @@ export function useRagnarokCombatController(
   }, [combatState, isPlayerTurn, weaponUpgraded, p2pActions, playerMana]);
   
   const handleOpponentHeroClick = useCallback(() => {
-    if (heroPowerTargeting?.active) {
-      if (isValidTargetForHeroPower(heroPowerTargeting.targetType, { isMinion: false, isHero: true, isFriendly: false })) {
-        const norseHero = ALL_NORSE_HEROES[heroPowerTargeting.norseHeroId];
-        if (norseHero) {
-          executeHeroPowerEffect(norseHero, norseHero.heroPower, { isHero: true, isOpponent: true });
-        }
-        return;
-      } else {
-        return;
-      }
-    }
-    
     if (!isOpponentTargetable) return;
+    if (targetedPower) {
+      const norseHero = ALL_NORSE_HEROES[targetedPower.norseHeroId];
+      if (norseHero) {
+        executeHeroPowerEffect(norseHero, norseHero.heroPower, { isHero: true, isOpponent: true });
+      }
+      return;
+    }
     
     if (selectedCard && selectedCard.card.type === 'spell') {
       const spellEffect = selectedCard.card.spellEffect;
@@ -567,22 +568,17 @@ export function useRagnarokCombatController(
       dispatchAttackCommand(attackingCard.instanceId, 'opponent-hero');
       selectAttacker(null);
     }
-  }, [isOpponentTargetable, attackingCard, dispatchAttackCommand, selectAttacker, selectedCard, dispatchPlayCardCommand, selectCard, heroPowerTargeting, executeHeroPowerEffect]);
+  }, [isOpponentTargetable, attackingCard, dispatchAttackCommand, selectAttacker, selectedCard, dispatchPlayCardCommand, selectCard, targetedPower, executeHeroPowerEffect]);
   
   const handlePlayerHeroClick = useCallback(() => {
-    if (heroPowerTargeting?.active) {
-      if (isValidTargetForHeroPower(heroPowerTargeting.targetType, { isMinion: false, isHero: true, isFriendly: true })) {
-        const norseHero = ALL_NORSE_HEROES[heroPowerTargeting.norseHeroId];
-        if (norseHero) {
-          executeHeroPowerEffect(norseHero, norseHero.heroPower, { isHero: true, isOpponent: false });
-        }
-        return;
-      } else {
-        return;
-      }
-    }
-    
     if (!isPlayerTargetable) return;
+    if (targetedPower) {
+      const norseHero = ALL_NORSE_HEROES[targetedPower.norseHeroId];
+      if (norseHero) {
+        executeHeroPowerEffect(norseHero, norseHero.heroPower, { isHero: true, isOpponent: false });
+      }
+      return;
+    }
     
     if (selectedCard && selectedCard.card.type === 'spell') {
       const spellEffect = selectedCard.card.spellEffect;
@@ -619,7 +615,7 @@ export function useRagnarokCombatController(
         return;
       }
     }
-  }, [isPlayerTargetable, selectedCard, dispatchPlayCardCommand, selectCard, heroPowerTargeting, executeHeroPowerEffect]);
+  }, [isPlayerTargetable, selectedCard, dispatchPlayCardCommand, selectCard, targetedPower, executeHeroPowerEffect]);
   
   useEffect(() => {
     if (!selectedCard) return;
@@ -947,6 +943,7 @@ export function useRagnarokCombatController(
     weaponUpgraded,
     mulliganActive,
     gameStateMulligan,
+    mulliganDeadlineAtMs,
     
     aiResponseInProgressRef,
     sharedBattlefieldRef,

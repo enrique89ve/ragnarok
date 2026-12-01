@@ -41,11 +41,10 @@ export interface PlayerZoneProps {
 	readonly playerHoleCards: ReadonlyArray<PokerCard>;
 	readonly artifact: { name: string; attack: number } | undefined;
 	readonly showdownCelebration: ShowdownCelebration | null | undefined;
-	readonly isMyTurnToAct: boolean;
+	readonly isActiveHero: boolean;
 	readonly playerHandEval: { rank: PokerHandRank; displayName: string } | null | undefined;
 	readonly handVisualClass: string;
 	readonly shakingHero: boolean;
-	readonly isPlayerTurn: boolean;
 	readonly onPlayerHeroClick: (() => void) | undefined;
 	readonly onOpenGearPanel: () => void;
 	readonly onHeroPowerClick: (() => void) | undefined;
@@ -79,11 +78,10 @@ export const PlayerZone: React.FC<PlayerZoneProps> = ({
 	playerHoleCards,
 	artifact,
 	showdownCelebration,
-	isMyTurnToAct,
+	isActiveHero,
 	playerHandEval,
 	handVisualClass,
 	shakingHero,
-	isPlayerTurn,
 	onPlayerHeroClick,
 	onOpenGearPanel,
 	onHeroPowerClick,
@@ -107,9 +105,7 @@ export const PlayerZone: React.FC<PlayerZoneProps> = ({
 	return (
 		<footer className="zone-player combat-zone combat-zone--player">
 			{playerPet && (
-				<div
-					className={`unified-hero-section ${isPlayerTurn ? 'turn-active' : ''}`}
-				>
+				<div className="unified-hero-section">
 					<div data-hero-role="player" className="poker-hero-container" {...arenaVfxTargetProps(ARENA_VFX_TARGETS.playerHero)}>
 						<BattlefieldHero
 							pet={enrichedPlayerPet}
@@ -130,13 +126,14 @@ export const PlayerZone: React.FC<PlayerZoneProps> = ({
 							frameComposition="poker-v1"
 							artifact={artifact}
 							shakingHero={shakingHero}
+							isActiveTurn={isActiveHero}
 							pocketCardsOverlay={(
 								<HoleCardsOverlay
 									cards={playerHoleCards as PokerCard[]}
 									variant="player"
 									winningCards={showdownCelebration?.winningCards}
 									isShowdown={isShowdown}
-									activeTurn={isMyTurnToAct}
+									activeTurn={isActiveHero}
 								/>
 							)}
 						/>

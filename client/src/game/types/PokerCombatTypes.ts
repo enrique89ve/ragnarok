@@ -291,7 +291,8 @@ export interface PlayerCombatState {
   pet: PetData;
   holeCards: PokerCard[];   // Player's 2 private cards
   currentAction?: CombatAction;
-  hpCommitted: number;      // Total HP at risk (blind + ante + bets)
+  hpCommitted: number;      // Total HP at risk in blinds and wagers
+  antePaid?: number;         // HP reserved separately from the amount to call
   preBlindHealth: number;   // HP BEFORE blinds/antes were deducted (for proper HP persistence back to chess)
   heroArmor: number;        // Armor that absorbs damage before HP, granted by elemental advantage (+20)
   statusEffects: StatusEffect[];
@@ -317,12 +318,12 @@ export type PokerPosition = 'small_blind' | 'big_blind';
 
 /**
  * Blind configuration for standard poker
- * BB = 10, SB = 5, Ante = 0.5 each
+ * BB = 10, SB = 5, Ante = 1 each
  */
 export interface BlindConfig {
   bigBlind: number;        // 10 HP
   smallBlind: number;      // 5 HP
-  ante: number;            // 0.5 HP per player
+  ante: number;            // 1 HP per player
 }
 
 /**
@@ -331,7 +332,7 @@ export interface BlindConfig {
 export const DEFAULT_BLIND_CONFIG: BlindConfig = {
   bigBlind: 10,
   smallBlind: 5,
-  ante: 0.5
+  ante: 1
 };
 
 /**
@@ -356,7 +357,7 @@ export interface PokerCombatState {
   turnClockOwnerId?: string | null;
   actionHistory: CombatActionDetails[];
   winner?: 'player' | 'opponent' | 'draw' | null;
-  minBet: number;           // Minimum bet/raise amount (5 HP = big blind in Ragnarok)
+  minBet: number;           // Minimum full bet/raise increment for this street
   openerIsPlayer: boolean;  // True if player acts first (SB acts first preflop)
   preflopBetMade: boolean;  // True once a raise has been made beyond the big blind
   foldWinner?: 'player' | 'opponent'; // Set when someone folds - winner by forfeit

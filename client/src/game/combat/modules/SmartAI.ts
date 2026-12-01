@@ -7,13 +7,11 @@
 
 import {
   CombatAction,
-  CombatPhase,
-  PokerCombatState,
-  PlayerCombatState,
-  PokerCard
+  type PokerCombatState,
+  type PokerCard,
 } from '../../types/PokerCombatTypes';
-import { calculateHandStrength, findBestHand } from './HandEvaluator';
-import { COMBAT_DEBUG } from '../debugConfig';
+import { calculateHandStrength } from './HandEvaluator';
+import { getPokerActionPermissions, type ActionPermissions } from '../rules/pokerActionRules';
 import { debug } from '../../config/debugConfig';
 import { cryptoRng } from '../../utils/seededRng';
 
@@ -53,7 +51,6 @@ function shouldBluff(config: AIConfig, handStrength: number): boolean {
 
 /**
  * Get AI's best action based on current game state
- * Uses Ragnarok betting rules: min bet 5 HP, no preflop checks
  */
 export function getSmartAIAction(
   combatState: PokerCombatState,
@@ -61,20 +58,15 @@ export function getSmartAIAction(
   config: AIConfig = DEFAULT_AI_CONFIG
 ): AIDecision {
   const actor = isPlayer ? combatState.player : combatState.opponent;
-  
-  const availableHP = actor.pet.stats.currentHealth;
-  const toCall = Math.max(0, combatState.currentBet - actor.hpCommitted);
-  const hasBetToCall = toCall > 0;
-  const minBet = combatState.minBet; // 5 HP minimum in Ragnarok
-  
-  // Ragnarok "preflop" = first betting round (PRE_FLOP or FAITH phase)
-  // NO checking allowed - must bet or fold (opener) or call/raise/fold (after bet)
-  const isFirstBettingRound = combatState.phase === CombatPhase.PRE_FLOP || combatState.phase === CombatPhase.FAITH;
-  const mustBetOrFold = isFirstBettingRound && !hasBetToCall; // Must bet if no current bet in first round
+  const permissions = getPokerActionPermissions(combatState, isPlayer);
+  if (!permissions) {
+    return { action: CombatAction.DEFEND, betAmount: 0, reasoning: 'No betting decision' };
+  }
   
   const communityCards = getCommunityCards(combatState);
   const handStrength = calculateHandStrength(actor.holeCards, communityCards);
-  const potOdds = calculatePotOdds(toCall, combatState.pot);
+  const unmatched = permissions.toCall - permissions.callAmount;
+  const potOdds = calculatePotOdds(permissions.callAmount, Math.max(0, combatState.pot - unmatched));
   
   // Use actual position from combatState (SB = early/button, BB = late/out of position)
   // In standard poker, SB acts first preflop (early position)
@@ -82,23 +74,13 @@ export function getSmartAIAction(
   const position = actorPosition === 'small_blind' ? 'early' : 'late';
   
   debug.ai(`[SmartAI] Phase: ${combatState.phase}, Hand strength: ${(handStrength * 100).toFixed(1)}%, Pot odds: ${(potOdds * 100).toFixed(1)}%`);
-  debug.ai(`[SmartAI] Position: ${actorPosition}, firstBettingRound: ${isFirstBettingRound}, hasBetToCall: ${hasBetToCall}, toCall: ${toCall}`);
-  debug.ai(`[SmartAI] availableHP: ${availableHP}, currentBet: ${combatState.currentBet}, actorHpCommitted: ${actor.hpCommitted}`);
-  
-  if (availableHP <= 0) {
-    if (hasBetToCall) {
-      debug.ai(`[SmartAI] DECISION: ENGAGE (All-in call)`);
-      return {
-        action: CombatAction.ENGAGE,
-        betAmount: 0,
-        reasoning: 'Already all-in, must call to see cards'
-      };
-    }
-    debug.ai(`[SmartAI] DECISION: DEFEND (All-in check)`);
+  debug.ai(`[SmartAI] Position: ${actorPosition}, availableHP: ${permissions.availableHP}, toCall: ${permissions.toCall}`);
+
+  if (permissions.hasBetToCall && permissions.canCall && permissions.callAmount === 0) {
     return {
-      action: CombatAction.DEFEND,
+      action: CombatAction.ENGAGE,
       betAmount: 0,
-      reasoning: 'Already all-in, checking'
+      reasoning: 'All-in call with no HP remaining'
     };
   }
   
@@ -109,27 +91,20 @@ export function getSmartAIAction(
   // At tightness=0.2 (Ymir), a 0.5 hand feels like 0.58 — playable.
   const tightnessAdjusted = adjustedStrength + (1 - config.tightness) * 0.12 - config.tightness * 0.08;
 
-  if (hasBetToCall) {
-    return decideWithBetToCall(
-      tightnessAdjusted, potOdds, toCall, availableHP, config, minBet
-    );
-  } else {
-    return decideWithoutBet(
-      tightnessAdjusted, availableHP, config, actor.pet.stats.maxHealth, minBet, mustBetOrFold
-    );
+  if (permissions.hasBetToCall) {
+    return decideWithBetToCall(tightnessAdjusted, potOdds, permissions, config);
   }
+  return decideWithoutBet(tightnessAdjusted, permissions, config, actor.pet.stats.maxHealth);
 }
 
 function decideWithBetToCall(
   handStrength: number,
   potOdds: number,
-  toCall: number,
-  availableHP: number,
+  permissions: ActionPermissions,
   config: AIConfig,
-  minBet: number = 5
 ): AIDecision {
-  const canCall = availableHP >= toCall;
-  const canRaise = availableHP >= toCall + minBet; // Ragnarok: must raise by at least minBet
+  const { availableHP, canCall, canRaise, maxBetAmount, minBet } = permissions;
+  const minRaiseAmount = Math.min(minBet, maxBetAmount);
   
   // Aggressiveness scales the raise threshold DOWN and bet size UP.
   // At aggressiveness=0.9 (Ymir), raise threshold drops to 0.55 and
@@ -141,21 +116,21 @@ function decideWithBetToCall(
   if (handStrength >= raiseThreshold && canRaise) {
     const raiseAmount = Math.min(
       Math.floor(availableHP * raiseSizePct),
-      availableHP - toCall
+      maxBetAmount
     );
     return {
       action: CombatAction.COUNTER_ATTACK,
-      betAmount: Math.max(minBet, raiseAmount),
+      betAmount: Math.max(minRaiseAmount, raiseAmount),
       reasoning: `Strong hand (${(handStrength * 100).toFixed(0)}%), raising for value`
     };
   }
   
   if (handStrength >= potOdds * 0.8 && canCall) {
     if (shouldBluff({ ...config, bluffFrequency: 0.1 }, handStrength) && canRaise) {
-      const raiseAmount = Math.min(minBet * 2, availableHP - toCall);
+      const raiseAmount = Math.min(minBet * 2, maxBetAmount);
       return {
         action: CombatAction.COUNTER_ATTACK,
-        betAmount: Math.max(minBet, raiseAmount),
+        betAmount: raiseAmount,
         reasoning: 'Semi-bluff raise'
       };
     }
@@ -170,9 +145,9 @@ function decideWithBetToCall(
   if (handStrength < 0.2 && shouldBluff(config, handStrength) && canRaise) {
     const bluffAmount = Math.min(
       Math.floor(availableHP * 0.3),
-      availableHP - toCall
+      maxBetAmount
     );
-    if (bluffAmount >= minBet) {
+    if (bluffAmount >= minRaiseAmount) {
       return {
         action: CombatAction.COUNTER_ATTACK,
         betAmount: bluffAmount,
@@ -206,119 +181,59 @@ function decideWithBetToCall(
 
 function decideWithoutBet(
   handStrength: number,
-  availableHP: number,
+  permissions: ActionPermissions,
   config: AIConfig,
   maxHealth: number,
-  minBet: number = 5,
-  mustBetOrFold: boolean = false
 ): AIDecision {
-  // Ragnarok: If preflop opener, MUST bet at least minBet or fold - NO checking
-  if (mustBetOrFold) {
-    if (availableHP < minBet) {
-      return {
-        action: CombatAction.BRACE,
-        betAmount: 0,
-        reasoning: 'Not enough HP to make minimum bet, must fold'
-      };
-    }
-    
-    // Decide bet size based on hand strength - but MUST bet
-    if (handStrength >= 0.6) {
-      const betSize = Math.min(
-        Math.floor(maxHealth * 0.15 * (handStrength + 0.5)),
-        availableHP
-      );
-      return {
-        action: CombatAction.ATTACK,
-        betAmount: Math.max(minBet, betSize),
-        reasoning: `Strong hand (${(handStrength * 100).toFixed(0)}%), opening bet for value`
-      };
-    }
-    
-    if (handStrength >= 0.3) {
-      return {
-        action: CombatAction.ATTACK,
-        betAmount: minBet,
-        reasoning: `Medium hand (${(handStrength * 100).toFixed(0)}%), minimum opening bet`
-      };
-    }
-    
-    // Weak hand - bluff or fold
-    if (shouldBluff(config, handStrength)) {
-      const bluffSize = Math.min(
-        Math.floor(maxHealth * 0.1),
-        availableHP
-      );
-      return {
-        action: CombatAction.ATTACK,
-        betAmount: Math.max(minBet, bluffSize),
-        reasoning: 'Preflop bluff bet'
-      };
-    }
-    
-    // Very weak hand - fold instead of wasting HP
-    if (handStrength < 0.15) {
-      return {
-        action: CombatAction.BRACE,
-        betAmount: 0,
-        reasoning: `Very weak hand (${(handStrength * 100).toFixed(0)}%), folding preflop`
-      };
-    }
-    
-    // Default: minimum bet
-    return {
-      action: CombatAction.ATTACK,
-      betAmount: minBet,
-      reasoning: `Must open betting - minimum bet`
-    };
-  }
-  
-  // Post-flop with no bet: can check or bet.
-  // Aggressiveness lowers the betting threshold and scales bet size.
-  const postFlopBetThreshold = 0.6 - config.aggressiveness * 0.15;
-  const postFlopBetScale = 0.10 + config.aggressiveness * 0.12;
+  const { canBet, canRaise, maxBetAmount, minBet } = permissions;
+  const action = canRaise ? CombatAction.COUNTER_ATTACK : CombatAction.ATTACK;
+  const canCommit = canBet || canRaise;
+  const minCommitment = Math.min(minBet, maxBetAmount);
 
-  if (handStrength >= postFlopBetThreshold && availableHP >= minBet) {
+  // Aggressiveness lowers the betting threshold and scales bet size.
+  const betThreshold = 0.6 - config.aggressiveness * 0.15;
+  const betScale = 0.10 + config.aggressiveness * 0.12;
+
+  if (canCommit && handStrength >= betThreshold) {
     const betSize = Math.min(
-      Math.floor(maxHealth * postFlopBetScale * (handStrength + 0.5)),
-      availableHP
+      Math.floor(maxHealth * betScale * (handStrength + 0.5)),
+      maxBetAmount
     );
     return {
-      action: CombatAction.ATTACK,
-      betAmount: Math.max(minBet, betSize),
-      reasoning: `Strong hand (${(handStrength * 100).toFixed(0)}%), betting for value`
+      action,
+      betAmount: Math.max(minCommitment, betSize),
+      reasoning: `Strong hand (${(handStrength * 100).toFixed(0)}%), committing for value`
     };
   }
   
-  if (handStrength < 0.2 && shouldBluff(config, handStrength) && availableHP >= minBet) {
+  if (canCommit && handStrength < 0.2 && shouldBluff(config, handStrength)) {
     const bluffSize = Math.min(
       Math.floor(maxHealth * 0.1),
-      availableHP
+      maxBetAmount
     );
     return {
-      action: CombatAction.ATTACK,
-      betAmount: Math.max(minBet, bluffSize),
-      reasoning: 'Bluff bet with weak hand'
+      action,
+      betAmount: Math.max(minCommitment, bluffSize),
+      reasoning: 'Bluff with weak hand'
     };
   }
   
-  if (handStrength >= 0.35 && availableHP >= minBet) {
+  if (canCommit && handStrength >= 0.35) {
     const betSize = Math.min(
       Math.floor(maxHealth * 0.08),
-      availableHP
+      maxBetAmount
     );
     return {
-      action: CombatAction.ATTACK,
-      betAmount: Math.max(minBet, betSize),
-      reasoning: `Medium hand (${(handStrength * 100).toFixed(0)}%), small bet`
+      action,
+      betAmount: Math.max(minCommitment, betSize),
+      reasoning: `Medium hand (${(handStrength * 100).toFixed(0)}%), small commitment`
     };
   }
   
-  // Post-flop: can check with weak hand
   return {
     action: CombatAction.DEFEND,
     betAmount: 0,
-    reasoning: `Weak hand (${(handStrength * 100).toFixed(0)}%), checking`
+    reasoning: 'Checking with no outstanding bet'
   };
 }
 

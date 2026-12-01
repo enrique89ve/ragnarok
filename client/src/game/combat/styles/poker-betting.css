@@ -358,13 +358,15 @@
   pointer-events: none;
 }
 
-.poker-btn .btn-hp {
+.poker-btn .btn-action-copy {
   position: absolute;
   left: 50%;
   bottom: 1px;
   z-index: 4;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   min-inline-size: 81px;
   block-size: 25px;
   padding: 0 9px 1px;
@@ -372,7 +374,7 @@
   border: 0;
   background: none;
   font-family: var(--type-mono), "JetBrains Mono", ui-monospace, monospace;
-  font-size: 1.25rem;
+  font-size: 1rem;
   line-height: 1;
   font-weight: 900;
   letter-spacing: 0;
@@ -384,6 +386,10 @@
   text-shadow:
     0 1px 2px rgba(0, 0, 0, 0.96),
     0 0 3px rgba(0, 0, 0, 0.96);
+}
+
+.poker-btn .btn-hp {
+  font-variant-numeric: tabular-nums;
 }
 
 .poker-btn .btn-icon-frame {
@@ -532,10 +538,6 @@
 }
 
 .poker-btn:disabled .btn-icon-frame {
-  opacity: 1;
-}
-
-.poker-btn:disabled .btn-hp {
   opacity: 1;
 }
 

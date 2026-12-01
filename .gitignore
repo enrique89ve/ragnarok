@@ -98,6 +98,7 @@ __tests__/
 !client/src/game/p2p/transport/TransportManager.test.ts
 !client/src/game/p2p/transport/transportCapabilities.test.ts
 !client/src/game/match/modes/p2p/wireSync/endTurnPokerFold.test.ts
+!client/src/game/stores/combat/pokerShowdownSettlement.test.ts
 !client/src/game/stores/gameStore.p2pPokerEndTurn.test.ts
 !client/src/game/p2p/transport/transportPolicy.test.ts
 !client/src/game/p2p/transport/transportSession.test.ts

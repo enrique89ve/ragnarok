@@ -52,7 +52,10 @@ function PokerActionButton({
 		>
 			<ButtonIconFrame>
 				{icon}
-				{hasValue ? <span className="btn-hp">{hp}</span> : null}
+				<span className="btn-action-copy">
+					<span className="btn-action-label">{pokerLabel ?? label}</span>
+					{hasValue && <span className="btn-hp">{hp}</span>}
+				</span>
 			</ButtonIconFrame>
 		</button>
 	);
@@ -94,10 +97,6 @@ export interface BettingPanelProps {
 	readonly pauseReason?: string | null;
 }
 
-function shouldDisableHpBetting(isDisabled: boolean, sliderMax: number): boolean {
-	return isDisabled || sliderMax <= 0;
-}
-
 export const BettingPanel: React.FC<BettingPanelProps> = ({
 	permissions,
 	betAmount,
@@ -114,6 +113,7 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 	const {
 		hasBetToCall,
 		toCall,
+		callAmount,
 		availableHP,
 		minBet,
 		canCheck,
@@ -127,21 +127,18 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 
 	const isDisabled = Boolean(pauseReason) || !isMyTurnToAct;
 	const sliderMax = Math.max(0, maxBetAmount);
-	const sliderMin = sliderMax > 0 ? Math.max(1, minBet) : 0;
+	const sliderMin = Math.min(sliderMax, Math.max(1, minBet));
 	const clampedBet = sliderMax > 0 ? Math.min(Math.max(sliderMin, betAmount), sliderMax) : 0;
-	const effectiveBet = maxBetAmount >= minBet ? clampedBet : 0;
-	const actualCanRaise = canRaise && maxBetAmount >= minBet && effectiveBet >= minBet;
-	const commitKind = bettingCommitKind(hasBetToCall);
+	const commitKind = bettingCommitKind(hasBetToCall || canRaise);
 	const matchKind = bettingMatchKind(hasBetToCall);
-	const commitAction = hasBetToCall ? CombatAction.COUNTER_ATTACK : CombatAction.ATTACK;
+	const commitAction = commitKind === 'raise' ? CombatAction.COUNTER_ATTACK : CombatAction.ATTACK;
 	const matchAction = hasBetToCall ? CombatAction.ENGAGE : CombatAction.DEFEND;
 	const commitDefinition = getPokerActionDefinition(commitAction);
 	const matchDefinition = getPokerActionDefinition(matchAction);
 	const braceDefinition = getPokerActionDefinition(CombatAction.BRACE);
-	const commitAllowed = hasBetToCall ? actualCanRaise : canBet;
+	const commitAllowed = commitKind === 'raise' ? canRaise : canBet;
 	const matchAllowed = hasBetToCall ? canCall : canCheck;
-	const commitHP = hasBetToCall ? toCall + effectiveBet : effectiveBet;
-	const callHP = Math.min(toCall, availableHP);
+	const commitHP = commitAllowed ? toCall + clampedBet : 0;
 	const commitReason = pauseReason ?? bettingDisabledReason({
 		isMyTurn: isMyTurnToAct,
 		kind: commitKind,
@@ -169,7 +166,7 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 	const allInReason = pauseReason ?? bettingDisabledReason({
 		isMyTurn: isMyTurnToAct,
 		kind: 'all_in',
-		allowed: sliderMax > 0,
+		allowed: commitAllowed && sliderMax > 0,
 		availableHP,
 		toCall,
 		minBet,
@@ -181,7 +178,7 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 		toCall,
 		minBet,
 	});
-	const isHpBettingDisabled = shouldDisableHpBetting(isDisabled, sliderMax);
+	const isHpBettingDisabled = isDisabled || !commitAllowed || sliderMax <= 0;
 
 	return (
 		<div
@@ -200,7 +197,7 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 								className={`quick-bet-btn ${isAllIn ? 'all-in' : ''}`}
 								onClick={() => onBetAmountChange(target)}
 								disabled={isHpBettingDisabled || target <= 0}
-								title={isAllIn ? (allInReason ?? `All in ${target} HP`) : `${label} of remaining HP`}
+							title={isAllIn ? (allInReason ?? `Select ${toCall + target} HP`) : `Select ${toCall + target} HP`}
 							>
 								{isAllIn ? 'All in' : label}
 							</button>
@@ -210,14 +207,14 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 				<input
 					type="range"
 					min={sliderMin}
-					max={Math.max(sliderMin, sliderMax)}
+					max={sliderMax}
 					value={clampedBet}
 					onChange={(e) => onBetAmountChange(Number(e.target.value))}
 					className="poker-hp-slider"
 					disabled={isHpBettingDisabled}
-					aria-label="Bet amount in HP"
+					aria-label={commitKind === 'raise' ? 'Raise increment in HP' : 'Bet amount in HP'}
 				/>
-				<span className="slider-value">{clampedBet} HP</span>
+				<span className="slider-value">{commitHP} HP</span>
 			</div>
 
 			<div className="unified-betting-actions poker-actions">
@@ -237,14 +234,14 @@ export const BettingPanel: React.FC<BettingPanelProps> = ({
 							icon={<PokerActionIcon glyph={commitDefinition.glyph} className="btn-icon" />}
 							disabled={isDisabled || !commitAllowed}
 							reason={commitReason}
-							onClick={() => onAction(commitAction, effectiveBet)}
+							onClick={() => onAction(commitAction, clampedBet)}
 						/>
 						<PokerActionButton
 							actionId={matchKind}
 							className="call-btn"
 							label={matchDefinition.buttonLabel}
 							pokerLabel={matchDefinition.pokerLabel}
-							hp={matchKind === 'call' ? callHP : undefined}
+							hp={matchKind === 'call' ? callAmount : undefined}
 							icon={<PokerActionIcon glyph={matchDefinition.glyph} className="btn-icon" />}
 							disabled={isDisabled || !matchAllowed}
 							reason={matchReason}

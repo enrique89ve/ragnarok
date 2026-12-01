@@ -77,6 +77,16 @@
   transform: scale(1.012);
 }
 
+.battlefield-hero-square[data-turn-active="true"] .hero-card-frame {
+  outline: 3px solid var(--gold-300);
+  outline-offset: 2px;
+}
+
+.battlefield-hero-square[data-turn-active="true"]::before {
+  inset: -5px;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--gold-300) 45%, transparent);
+}
+
 .battlefield-hero-square.targetable .hero-card-frame {
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.76),

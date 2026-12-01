@@ -79,19 +79,16 @@ export const createMinionBattleSlice: StateCreator<
     
     if (ownerState?.elementBuff?.hasAdvantage) {
       const attackBonus = ownerState.elementBuff.attackBonus || 0;
-      const healthBonus = ownerState.elementBuff.healthBonus || 0;
       buffedMinion.attack = (buffedMinion.attack || 0) + attackBonus;
-      buffedMinion.health = (buffedMinion.health || 0) + healthBonus;
-      buffedMinion.maxHealth = (buffedMinion.maxHealth || buffedMinion.health || 0) + healthBonus;
       (buffedMinion as any).hasElementalBuff = true;
-      (buffedMinion as any).elementalBuffAmount = { attack: attackBonus, health: healthBonus };
+      (buffedMinion as any).elementalBuffAmount = { attack: attackBonus, health: 0 };
       
       set({
         pendingElementalBuffNotification: {
           minionId: buffedMinion.instanceId,
           minionName: buffedMinion.name,
           attackBonus,
-          healthBonus,
+          healthBonus: 0,
           element: ownerState.pet?.stats?.element || 'neutral',
           owner: minion.ownerId as 'player' | 'opponent',
           timestamp: Date.now()

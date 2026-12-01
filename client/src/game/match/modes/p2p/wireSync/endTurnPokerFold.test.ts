@@ -22,7 +22,7 @@ const combatState = (overrides: Partial<PokerCombatState> = {}): PokerCombatStat
 	preflopBetMade: false,
 	activePlayerId: 'remote-player',
 	actionsThisRound: 0,
-	blindConfig: { smallBlind: 5, bigBlind: 10, ante: 0.5 },
+	blindConfig: { smallBlind: 5, bigBlind: 10, ante: 1 },
 	playerPosition: 'small_blind',
 	opponentPosition: 'big_blind',
 	blindsPosted: true,

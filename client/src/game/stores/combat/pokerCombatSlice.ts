@@ -37,9 +37,10 @@ import {
   UnifiedCombatStore
 } from './types';
 import { getElementAdvantage } from '../../utils/elements';
+import { growCombatHpMax } from '../../combat/combatHp';
 import type { PokerActionOrigin } from '@shared/p2p-wire/combat';
 import { deriveDefendStaminaAfterAction } from '@shared/protocol-core/pokerActionPolicy';
-import { validatePokerResourceInvariants, type ResourceInvariantViolation } from '@shared/protocol-core/gameLimits';
+import { MAX_ARMOR, validatePokerResourceInvariants, type ResourceInvariantViolation } from '@shared/protocol-core/gameLimits';
 import { getCachedHandEvaluation, clearHandCache } from '../../utils/poker/handCache';
 import {
   applyPokerHpDelta,
@@ -67,6 +68,23 @@ import {
 	type PokerTurnIdentityInput,
 } from '@shared/p2p-wire/pokerTurnClock';
 import { validatePokerActionIntent } from '../../combat/rules/pokerActionRules';
+
+function grantElementHealth(pet: PetData, bonus: number): PetData {
+  if (bonus <= 0) return pet;
+  const grown = growCombatHpMax({
+    current: pet.stats.currentHealth,
+    max: pet.stats.maxHealth,
+    committed: 0,
+  }, bonus);
+  return {
+    ...pet,
+    stats: {
+      ...pet.stats,
+      currentHealth: grown.after.current,
+      maxHealth: grown.after.max,
+    },
+  };
+}
 import { isOpeningMulliganGatingPoker } from '../../utils/mulliganUtils';
 
 function readOpeningMulliganGate(): boolean {
@@ -181,6 +199,72 @@ function hasWagerEffect(playerType: 'player' | 'opponent', effectType: string): 
 	return getActiveWagerEffects(playerType).find(w => w.type === effectType);
 }
 
+function closeAllInBetting(state: PokerCombatState, force = false): PokerCombatState {
+	const playerAllIn = state.player.pet.stats.currentHealth === 0;
+	const opponentAllIn = state.opponent.pet.stats.currentHealth === 0;
+	if (!force && !state.isAllInShowdown && !playerAllIn && !opponentAllIn) return state;
+
+	const unmatched = state.player.hpCommitted - state.opponent.hpCommitted;
+	if (
+		state.isAllInShowdown && unmatched === 0 && state.activePlayerId === null
+		&& state.player.isReady && state.opponent.isReady
+	) return state;
+	if (!force && !state.isAllInShowdown) {
+		const responder = unmatched > 0 ? state.opponent : state.player;
+		if (unmatched !== 0 && responder.pet.stats.currentHealth > 0) {
+			return state.activePlayerId === responder.playerId ? state : { ...state, activePlayerId: responder.playerId };
+		}
+	}
+
+	let settled = state;
+	if (unmatched !== 0) {
+		const overbettor = unmatched > 0 ? state.player : state.opponent;
+		const refunded = uncommitPokerHp(state, overbettor.playerId, Math.abs(unmatched));
+		if (refunded) {
+			settled = {
+				...refunded.state,
+				pot: state.pot - Math.abs(unmatched),
+				currentBet: Math.min(state.player.hpCommitted, state.opponent.hpCommitted),
+			};
+		}
+	}
+	return {
+		...settled,
+		isAllInShowdown: true,
+		activePlayerId: null,
+		player: { ...settled.player, isReady: true },
+		opponent: { ...settled.opponent, isReady: true },
+	};
+}
+
+function postPokerBlinds(state: PokerCombatState): PokerCombatState {
+	if (state.phase !== PokerCombatPhase.PRE_FLOP || state.blindsPosted) return state;
+
+	const doubled = hasWagerEffect('player', 'double_blinds_bonus_multiplier')
+		|| hasWagerEffect('opponent', 'double_blinds_bonus_multiplier');
+	const multiplier = doubled ? 2 : 1;
+	const smallBlind = state.blindConfig.smallBlind * multiplier;
+	const bigBlind = state.blindConfig.bigBlind * multiplier;
+	let next = state;
+	for (const side of ['player', 'opponent'] as const) {
+		const playerId = state[side].playerId;
+		const position = side === 'player' ? state.playerPosition : state.opponentPosition;
+		const ante = applyPokerHpDelta(next, playerId, -state.blindConfig.ante);
+		if (ante) {
+			next = { ...ante.state, [side]: { ...ante.state[side], antePaid: -ante.transition.applied } };
+		}
+		next = commitPokerHp(next, playerId, position === 'small_blind' ? smallBlind : bigBlind)?.state ?? next;
+	}
+	const antePaid = (next.player.antePaid ?? 0) + (next.opponent.antePaid ?? 0);
+	return closeAllInBetting({
+		...next,
+		pot: antePaid + next.player.hpCommitted + next.opponent.hpCommitted,
+		currentBet: Math.max(next.player.hpCommitted, next.opponent.hpCommitted),
+		minBet: bigBlind,
+		blindsPosted: true,
+	});
+}
+
 /** UI wager queries — components call these to check visual effects */
 export function shouldRevealOpponentCards(): boolean {
 	return !!hasWagerEffect('player', 'reveal_opponent_hole_cards');
@@ -211,14 +295,16 @@ function createShuffledPokerDeck(seedKey?: string): PokerCard[] {
 export function getShowdownCoinFlipRoll(input: {
   readonly combatId: string;
   readonly deterministicDeckSeed?: string;
-  readonly side: 'player' | 'opponent';
+  readonly handNumber?: number;
+  readonly playerId: string;
   readonly index: number;
 }): number {
   const seed = [
     input.deterministicDeckSeed ?? 'local',
     input.combatId,
+    input.handNumber ?? 0,
     'showdown_coin_flip',
-    input.side,
+    input.playerId,
     input.index,
   ].join(':');
   return seededRngFromString(seed)();
@@ -448,26 +534,12 @@ export const createPokerCombatSlice: StateCreator<
       armorBonus: opponentAdvantage.armorBonus
     };
     
-    const playerPetCopy = JSON.parse(JSON.stringify(playerPet));
-    const opponentPetCopy = JSON.parse(JSON.stringify(opponentPet));
+    const playerPetCopy = grantElementHealth(JSON.parse(JSON.stringify(playerPet)), playerAdvantage.healthBonus);
+    const opponentPetCopy = grantElementHealth(JSON.parse(JSON.stringify(opponentPet)), opponentAdvantage.healthBonus);
     
     const playerManaBoost = get().consumePendingManaBoost('player');
     const opponentManaBoost = get().consumePendingManaBoost('opponent');
     
-    // Check for auto-all-in if a player cannot afford the big blind
-    const bigBlind = DEFAULT_BLIND_CONFIG.bigBlind;
-    const playerHealth = playerPetCopy.stats.currentHealth;
-    const opponentHealth = opponentPetCopy.stats.currentHealth;
-    let isAllInShowdown = false;
-
-    if (playerHealth < bigBlind || opponentHealth < bigBlind) {
-      debug.combat('[PokerCombat] Auto-all-in triggered due to low health:', { playerHealth, opponentHealth, bigBlind });
-      isAllInShowdown = true;
-      // Flip cards immediately
-      skipMulligan = true;
-	      startingPhase = PokerCombatPhase.PRE_FLOP;
-    }
-
 	    // All starting phases (MULLIGAN, PRE_FLOP, FIRST_STRIKE) begin with isReady: false.
     const playerCombatState: PlayerCombatState = {
       playerId,
@@ -508,7 +580,7 @@ export const createPokerCombatSlice: StateCreator<
     const initialActivePlayerId = getActivePlayerForPhase(startingPhase, activePlayerCtx);
     validateActivePlayer(startingPhase, initialActivePlayerId, 'initializePokerCombat');
     
-    const combatState: PokerCombatState = applyLocalPokerTurnClock({
+    const combatState: PokerCombatState = applyLocalPokerTurnClock(postPokerBlinds({
       combatId: deterministic?.combatId ?? `combat_${get()._nextLogTick()}`,
       handNumber: 0,
       phase: startingPhase,
@@ -530,7 +602,7 @@ export const createPokerCombatSlice: StateCreator<
       playerPosition,
       opponentPosition,
       blindsPosted: false,
-      isAllInShowdown: isAllInShowdown,
+      isAllInShowdown: false,
       activePlayerId: initialActivePlayerId,
       actionsThisRound: 0,
       firstStrike: firstStrikeTarget ? {
@@ -541,7 +613,7 @@ export const createPokerCombatSlice: StateCreator<
 	      spellPetPhaseStartTime: undefined,
       deterministicDeckSeed: deterministic?.deckSeed,
       deterministicPlayerRole: deterministic?.playerRole
-    });
+    }));
     
     set({
       pokerCombatState: combatState,
@@ -612,7 +684,7 @@ export const createPokerCombatSlice: StateCreator<
     validateActivePlayer(nextPhase, newActivePlayerId, 'completeFirstStrike');
     
     set({
-      pokerCombatState: applyLocalPokerTurnClock({
+      pokerCombatState: applyLocalPokerTurnClock(postPokerBlinds({
         ...state.pokerCombatState,
         phase: nextPhase,
         spellPetPhaseStartTime: undefined,
@@ -630,7 +702,7 @@ export const createPokerCombatSlice: StateCreator<
           ...state.pokerCombatState.firstStrike,
           completed: true
         }
-      })
+      }))
     });
     
     const firstStrikeTick = get()._nextLogTick();
@@ -666,7 +738,7 @@ export const createPokerCombatSlice: StateCreator<
     
 	    // Enter the first poker turn with isReady: false.
     set({
-      pokerCombatState: applyLocalPokerTurnClock({
+      pokerCombatState: applyLocalPokerTurnClock(postPokerBlinds({
         ...state.pokerCombatState,
 	        phase: PokerCombatPhase.PRE_FLOP,
         spellPetPhaseStartTime: undefined,
@@ -682,7 +754,7 @@ export const createPokerCombatSlice: StateCreator<
           holeCards: opponentHoleCards,
           isReady: false
         }
-      }),
+      })),
       pokerDeck: deck,
       mulliganComplete: true
     });
@@ -728,9 +800,6 @@ export const createPokerCombatSlice: StateCreator<
 	let nextPokerSpellState = state.pokerSpellState;
     const permissions = validation.permissions;
     const actionHpCommitment = validation.hpCommitment ?? 0;
-    const otherPlayerId = playerId === newState.player.playerId
-      ? newState.opponent.playerId
-      : newState.player.playerId;
 
     if (newState.player.playerId === newState.opponent.playerId) {
       debug.combat('[performPokerAction] REJECTED: HP channels collided');
@@ -763,6 +832,7 @@ export const createPokerCombatSlice: StateCreator<
           newState = committed.state;
           newState.pot += -committed.transition.applied;
           newState.currentBet = Math.max(newState.currentBet, committed.transition.after.committed);
+          newState.minBet = Math.max(permissions.minBet, actionHpCommitment);
           newState.preflopBetMade = true;
           const betStaCost = Math.ceil(actionHpCommitment / 10);
           if (betStaCost > 0) {
@@ -776,9 +846,6 @@ export const createPokerCombatSlice: StateCreator<
           if (!newState.blindsPosted) {
             newState.blindsPosted = true;
           }
-          if (actingAfter(newState).pet.stats.currentHealth === 0) {
-            newState.isAllInShowdown = true;
-          }
         }
         break;
 
@@ -790,8 +857,9 @@ export const createPokerCombatSlice: StateCreator<
           newState = committed.state;
           newState.pot += -committed.transition.applied;
           newState.currentBet = Math.max(newState.currentBet, committed.transition.after.committed);
+          newState.minBet = Math.max(permissions.minBet, actionHpCommitment);
           newState.preflopBetMade = true;
-          const raiseStaCost = Math.ceil(actualTotal / 10);
+          const raiseStaCost = Math.ceil(actionHpCommitment / 10);
           if (raiseStaCost > 0) {
             const actor = actingAfter(newState);
             const nextStamina = Math.max(0, actor.pet.stats.currentStamina - raiseStaCost);
@@ -803,36 +871,16 @@ export const createPokerCombatSlice: StateCreator<
           if (!newState.blindsPosted) {
             newState.blindsPosted = true;
           }
-          if (actingAfter(newState).pet.stats.currentHealth === 0) {
-            newState.isAllInShowdown = true;
-          }
         }
         break;
         
       case CombatAction.ENGAGE:
-        const toMatch = Math.min(permissions.toCall, permissions.availableHP);
+        const toMatch = permissions.callAmount;
         if (toMatch > 0) {
           const committed = commitPokerHp(newState, playerId, toMatch);
           if (!committed) return;
           newState = committed.state;
           newState.pot += -committed.transition.applied;
-        }
-        if (actingAfter(newState).hpCommitted < newState.currentBet) {
-          const excess = (playerId === newState.player.playerId
-            ? newState.opponent.hpCommitted
-            : newState.player.hpCommitted) - actingAfter(newState).hpCommitted;
-          if (excess > 0) {
-            const refunded = uncommitPokerHp(newState, otherPlayerId, excess);
-            if (refunded) {
-              newState = refunded.state;
-              newState.pot -= refunded.transition.applied;
-              newState.currentBet = actingAfter(newState).hpCommitted;
-            }
-          }
-          newState.isAllInShowdown = true;
-        }
-        if (newState.player.pet.stats.currentHealth === 0 || newState.opponent.pet.stats.currentHealth === 0) {
-          newState.isAllInShowdown = true;
         }
         if (!newState.blindsPosted) {
           newState.blindsPosted = true;
@@ -966,6 +1014,8 @@ export const createPokerCombatSlice: StateCreator<
       }
     }
     
+    if (!newState.foldWinner) newState = closeAllInBetting(newState);
+
     debug.combat('[performPokerAction] Action completed:', {
       playerId,
       action,
@@ -1103,59 +1153,6 @@ export const createPokerCombatSlice: StateCreator<
       } catch { /* safe to skip */ }
     }
 
-    // Auto-post blinds when entering FAITH phase (NLH rules: SB=5, BB=10)
-    let newPot = 0;
-    let newCurrentBet = 0;
-    let blindsJustPosted = false;
-    let blindAllIn = false;
-    
-    if (newPhase === PokerCombatPhase.PRE_FLOP && !combatState.blindsPosted) {
-      // Wager: double_blinds_bonus_multiplier (Reckless Bettor) — doubles blinds for the wager owner
-      const recklessPlayer = hasWagerEffect('player', 'double_blinds_bonus_multiplier');
-      const recklessOpponent = hasWagerEffect('opponent', 'double_blinds_bonus_multiplier');
-      const blindMultiplier = (recklessPlayer || recklessOpponent) ? 2 : 1;
-      const sbAmount = (combatState.blindConfig?.smallBlind || BLINDS.SB) * blindMultiplier;
-      const bbAmount = (combatState.blindConfig?.bigBlind || BLINDS.BB) * blindMultiplier;
-      
-      const playerIsSB = combatState.playerPosition === 'small_blind';
-      const sbChannelId = playerIsSB ? phasedCombat.player.playerId : phasedCombat.opponent.playerId;
-      const bbChannelId = playerIsSB ? phasedCombat.opponent.playerId : phasedCombat.player.playerId;
-      const sbPosted = commitPokerHp(phasedCombat, sbChannelId, sbAmount);
-      if (sbPosted) phasedCombat = sbPosted.state;
-      const bbPosted = commitPokerHp(phasedCombat, bbChannelId, bbAmount);
-      if (bbPosted) phasedCombat = bbPosted.state;
-      const sbActual = sbPosted ? -sbPosted.transition.applied : 0;
-      const bbActual = bbPosted ? -bbPosted.transition.applied : 0;
-      
-      newPot = sbActual + bbActual;
-      newCurrentBet = bbActual;
-      blindsJustPosted = true;
-      
-      if (phasedCombat.player.pet.stats.currentHealth === 0 || phasedCombat.opponent.pet.stats.currentHealth === 0) {
-        blindAllIn = true;
-      }
-      
-      debug.combat('[advancePokerPhase] Blinds auto-posted:', {
-        sbPlayer: playerIsSB ? 'player' : 'opponent',
-        sbAmount: sbActual,
-        bbPlayer: playerIsSB ? 'opponent' : 'player',
-        bbAmount: bbActual,
-        pot: newPot,
-        blindAllIn
-      });
-    }
-
-		// Wager effects can also debit the available HP while a phase is being
-		// opened (before blinds are posted). Treat that deterministic zero-health
-		// result exactly like a committed all-in; otherwise a peer can render 0 HP
-		// while still waiting for a turn that no longer has a legal action.
-		if (
-			phasedCombat.player.pet.stats.currentHealth <= 0
-			|| phasedCombat.opponent.pet.stats.currentHealth <= 0
-		) {
-			phasedCombat = { ...phasedCombat, isAllInShowdown: true };
-		}
-
     // Use centralized utility for activePlayerId
     const ctx: ActivePlayerContext = {
       playerPosition: combatState.playerPosition,
@@ -1172,23 +1169,16 @@ export const createPokerCombatSlice: StateCreator<
       playerPosition: combatState.playerPosition
     });
     
-    set({
-      pokerDeck: deck,
-      pokerCombatState: applyLocalPokerTurnClock({
-        ...combatState,
-        phase: newPhase,
-        communityCards: newCommunityCards,
-        player: phasedCombat.player,
-        opponent: phasedCombat.opponent,
-        pot: blindsJustPosted ? newPot : combatState.pot,
-        currentBet: blindsJustPosted ? newCurrentBet : 0,
-        blindsPosted: blindsJustPosted || combatState.blindsPosted,
-        preflopBetMade: blindsJustPosted || combatState.preflopBetMade,
-        isAllInShowdown: blindAllIn || combatState.isAllInShowdown || phasedCombat.isAllInShowdown,
-        activePlayerId: newActivePlayerId,
-        actionsThisRound: 0
-      })
-    });
+    const nextStreet = closeAllInBetting(postPokerBlinds({
+      ...phasedCombat,
+      phase: newPhase,
+      communityCards: newCommunityCards,
+      currentBet: 0,
+      minBet: combatState.blindConfig.bigBlind,
+      activePlayerId: newActivePlayerId,
+      actionsThisRound: 0,
+    }));
+    set({ pokerDeck: deck, pokerCombatState: applyLocalPokerTurnClock(nextStreet) });
 
     const phaseTick = get()._nextLogTick();
     get().addLogEntry({
@@ -1212,19 +1202,10 @@ export const createPokerCombatSlice: StateCreator<
       emitCommunityCardRevealed({ phase: newPhase, slotIndex: 4, card: newCommunityCards.destiny });
     }
 
-		// In peer matches the AI-only all-in timer is intentionally disabled: a
-		// signed action must be the trigger for every gameplay transition. Once a
-		// player is all-in, however, there is no legal action left that could fire
-		// another transition. Fast-forward the deterministic reveal sequence here
-		// so both peers reach RESOLUTION from the same committed action. Emit the
-		// current phase first so the presentation order remains FAITH -> FORESIGHT
-		// -> DESTINY even though the reducer closes the sequence synchronously.
-		if (phasedCombat.isAllInShowdown && newPhase !== PokerCombatPhase.RESOLUTION) {
-			const afterPhase = get().pokerCombatState;
-			if (afterPhase?.phase === newPhase && afterPhase.isAllInShowdown) {
-				get().advancePokerPhase();
-			}
-		}
+    // Reveal every remaining street from the same committed all-in action.
+    if (nextStreet.isAllInShowdown && newPhase !== PokerCombatPhase.RESOLUTION) {
+      get().advancePokerPhase();
+    }
   },
 
   resolvePokerCombat: (): CombatResolution | null => {
@@ -1367,8 +1348,8 @@ export const createPokerCombatSlice: StateCreator<
       ...(combatState.communityCards.destiny ? [combatState.communityCards.destiny] : [])
     ];
     
-    const playerHand = evaluatePokerHand(combatState.player.holeCards, communityCards);
-    const opponentHand = evaluatePokerHand(combatState.opponent.holeCards, communityCards);
+    const playerHand = { ...evaluatePokerHand(combatState.player.holeCards, communityCards) };
+    const opponentHand = { ...evaluatePokerHand(combatState.opponent.holeCards, communityCards) };
 
     // Wager: hand_rank_upgrade (Loki's Loaded Dice) — boost rank before winner determination
     try {
@@ -1404,13 +1385,13 @@ export const createPokerCombatSlice: StateCreator<
     // ── v1.1: Apply Wager effects from battlefield minions ──
     let wagerBonusDamagePlayer = 0;
     let wagerBonusDamageOpponent = 0;
-    let wagerHealPlayer = 0;
-    let wagerHealOpponent = 0;
+    let wagerSelfDamagePlayer = 0;
+    let wagerSelfDamageOpponent = 0;
     let wagerDrawPlayer = 0;
     let wagerDrawOpponent = 0;
     let wagerAoeDamagePlayer = 0;
     let wagerAoeDamageOpponent = 0;
-    let showdownMultiplier = 1;
+    let minionDamageMultiplier = 1;
     let playerCoinFlipIndex = 0;
     let opponentCoinFlipIndex = 0;
     try {
@@ -1421,19 +1402,21 @@ export const createPokerCombatSlice: StateCreator<
         const opponentBf = gameState.players?.opponent?.battlefield || [];
 
         const applyShowdownWager = (
-          wager: any,
+          wager: WagerEffect,
           side: 'player' | 'opponent',
           hand: EvaluatedHand,
           sourceInstanceId: string,
         ) => {
           const isWinner = winner === side;
-          const isAllIn = side === 'player'
-            ? combatState.player.pet.stats.currentHealth === 0
-            : combatState.opponent.pet.stats.currentHealth === 0;
+          const participant = combatState[side];
+          const isAllIn = participant.hpCommitted > 0 && participant.pet.stats.currentHealth === 0;
 
           switch (wager.type) {
             case 'showdown_win_armor':
-              if (isWinner) { if (side === 'player') wagerHealPlayer += (wager.value || 0); else wagerHealOpponent += (wager.value || 0); }
+              if (isWinner) {
+                if (side === 'player') playerFinalArmor = Math.min(MAX_ARMOR, playerFinalArmor + (wager.value ?? 0));
+                else opponentFinalArmor = Math.min(MAX_ARMOR, opponentFinalArmor + (wager.value ?? 0));
+              }
               break;
             case 'showdown_coin_flip':
               {
@@ -1441,10 +1424,11 @@ export const createPokerCombatSlice: StateCreator<
                 const roll = getShowdownCoinFlipRoll({
                   combatId: combatState.combatId,
                   deterministicDeckSeed: combatState.deterministicDeckSeed,
-                  side,
+                  handNumber: combatState.handNumber,
+                  playerId: participant.playerId,
                   index: flipIndex,
                 });
-                if (roll < (wager.chance || 0.5)) {
+                if (roll < (wager.chance ?? 0.5)) {
                   if (side === 'player') wagerBonusDamagePlayer += (wager.damage || 0);
                   else wagerBonusDamageOpponent += (wager.damage || 0);
                 }
@@ -1466,12 +1450,12 @@ export const createPokerCombatSlice: StateCreator<
               }
               break;
             case 'double_showdown_multiplier':
-              showdownMultiplier *= 2;
+              minionDamageMultiplier *= 2;
               break;
             case 'all_in_bonus_with_cost':
               if (isAllIn) {
-                if (side === 'player') { wagerBonusDamagePlayer += (wager.bonusDamage || 0); wagerHealPlayer -= (wager.selfDamage || 0); }
-                else { wagerBonusDamageOpponent += (wager.bonusDamage || 0); wagerHealOpponent -= (wager.selfDamage || 0); }
+                if (side === 'player') { wagerBonusDamagePlayer += (wager.bonusDamage || 0); wagerSelfDamagePlayer += (wager.selfDamage || 0); }
+                else { wagerBonusDamageOpponent += (wager.bonusDamage || 0); wagerSelfDamageOpponent += (wager.selfDamage || 0); }
               }
               break;
             // Betting-phase/UI effects — not resolved at showdown
@@ -1509,60 +1493,24 @@ export const createPokerCombatSlice: StateCreator<
       }
     } catch { /* game state unavailable during pure poker — safe to skip */ }
 
-    const playerDamage = (playerCommitted + wagerBonusDamagePlayer) * showdownMultiplier;
-    const opponentDamage = (opponentCommitted + wagerBonusDamageOpponent) * showdownMultiplier;
-
-    let playerFinalHealth = playerCurrentHP;
-    let opponentFinalHealth = opponentCurrentHP;
-    
-    debug.combat('[UNIFIED HP RESOLUTION] Before calculation:', {
-      winner,
-      playerCurrentHP,
-      opponentCurrentHP,
-      playerCommitted,
-      opponentCommitted,
-      playerArmor: playerFinalArmor,
-      opponentArmor: opponentFinalArmor,
-      pot: combatState.pot,
-      playerHandRank: playerHand.displayName,
-      opponentHandRank: opponentHand.displayName
-    });
-    
-    if (winner === 'player') {
-      // Winner recovers committed HP + wager heals
-      playerFinalHealth = Math.min(playerCurrentHP + playerCommitted + wagerHealPlayer, playerMaxHP);
-      opponentFinalHealth = opponentCurrentHP + wagerHealOpponent;
-    } else if (winner === 'opponent') {
-      // Winner recovers committed HP + wager heals
-      opponentFinalHealth = Math.min(opponentCurrentHP + opponentCommitted + wagerHealOpponent, opponentMaxHP);
-      playerFinalHealth = playerCurrentHP + wagerHealPlayer;
-    } else {
-      // Draw: both recover committed HP + keep wager heals
-      playerFinalHealth = Math.min(playerCurrentHP + playerCommitted + wagerHealPlayer, playerMaxHP);
-      opponentFinalHealth = Math.min(opponentCurrentHP + opponentCommitted + wagerHealOpponent, opponentMaxHP);
-    }
-    
-    debug.combat('[UNIFIED HP RESOLUTION] After calculation:', {
-      winner,
-      playerFinalHealth,
-      opponentFinalHealth,
-      playerDamage,
-      opponentDamage,
-      playerFinalArmor,
-      opponentFinalArmor,
-      winnerRecovered: winner === 'player' ? playerCommitted : winner === 'opponent' ? opponentCommitted : 0,
-      loserLostPermanently: winner === 'player' ? opponentCommitted : winner === 'opponent' ? playerCommitted : 0
-    });
+    // Stakes were already debited when placed. Refund the winner's own stake
+    // (both on a draw), then apply minion damage to the resulting hero HP.
+    const playerDamage = winner === 'opponent' ? playerCommitted : 0;
+    const opponentDamage = winner === 'player' ? opponentCommitted : 0;
+    const playerAfterWager = Math.min(playerMaxHP, playerCurrentHP + playerCommitted - playerDamage);
+    const opponentAfterWager = Math.min(opponentMaxHP, opponentCurrentHP + opponentCommitted - opponentDamage);
+    const playerMinionDamage = wagerBonusDamageOpponent * minionDamageMultiplier + wagerSelfDamagePlayer;
+    const opponentMinionDamage = wagerBonusDamagePlayer * minionDamageMultiplier + wagerSelfDamageOpponent;
     
     const resolution: CombatResolution = {
       winner,
       resolutionType: 'showdown',
       playerHand,
       opponentHand,
-      playerDamage: winner === 'player' ? 0 : playerDamage,
-      opponentDamage: winner === 'opponent' ? 0 : opponentDamage,
-      playerFinalHealth: Math.max(0, playerFinalHealth),
-      opponentFinalHealth: Math.max(0, opponentFinalHealth),
+      playerDamage,
+      opponentDamage,
+      playerFinalHealth: Math.max(0, playerAfterWager - playerMinionDamage),
+      opponentFinalHealth: Math.max(0, opponentAfterWager - opponentMinionDamage),
       wagerDrawPlayer: wagerDrawPlayer || undefined,
       wagerDrawOpponent: wagerDrawOpponent || undefined,
       wagerAoeDamagePlayer: wagerAoeDamagePlayer || undefined,
@@ -1953,7 +1901,7 @@ export const createPokerCombatSlice: StateCreator<
 	      pokerDeck: newDeck,
 	      isTransitioningHand: false,
 	      lastResolvedPokerHand: null,
-	      pokerCombatState: applyLocalPokerTurnClock({
+	      pokerCombatState: applyLocalPokerTurnClock(postPokerBlinds({
         ...state.pokerCombatState,
         handNumber: state.pokerCombatState.handNumber + 1,
 	        phase: PokerCombatPhase.PRE_FLOP,
@@ -1975,6 +1923,7 @@ export const createPokerCombatSlice: StateCreator<
         actionsThisRound: 0,
         player: {
           ...settledHand.player,
+          antePaid: 0,
           holeCards: playerHoleCards,
           preBlindHealth: playerFinalHP,
           isReady: false,
@@ -1989,6 +1938,7 @@ export const createPokerCombatSlice: StateCreator<
         },
         opponent: {
           ...settledHand.opponent,
+          antePaid: 0,
           holeCards: opponentHoleCards,
           preBlindHealth: opponentFinalHP,
           isReady: false,
@@ -2001,7 +1951,7 @@ export const createPokerCombatSlice: StateCreator<
             }
           }
         }
-      })
+      }))
     });
 
 	    // Post-commit: shake on the new-hand first poker turn transition.
@@ -2009,79 +1959,18 @@ export const createPokerCombatSlice: StateCreator<
   },
 
   maybeCloseBettingRound: () => {
-    const state = get();
-    if (!state.pokerCombatState) return;
-    
-    const combatState = state.pokerCombatState;
-    
-    if (combatState.phase === PokerCombatPhase.RESOLUTION) {
-      return;
-    }
+    const combatState = get().pokerCombatState;
+    if (!combatState || !isTimedPokerDecisionPhase(combatState.phase)) return;
 
-    if (!isTimedPokerDecisionPhase(combatState.phase)) {
-      return;
+    const settled = closeAllInBetting(combatState);
+    if (settled !== combatState) {
+      set({ pokerCombatState: applyLocalPokerTurnClock(settled) });
     }
-    
-    // Auto-advance if fold occurred
-    if (combatState.foldWinner) {
-      state.advancePokerPhase();
-      return;
-    }
-    
-    const playerAvailableHP = combatState.player.pet.stats.currentHealth;
-    const opponentAvailableHP = combatState.opponent.pet.stats.currentHealth;
-    const playerAllIn = playerAvailableHP <= 0;
-    const opponentAllIn = opponentAvailableHP <= 0;
-
-    // An all-in action is terminal for betting: the other peer must not be
-    // asked to author another action because the action validator correctly
-    // rejects every intent once showdown mode is active. Promote both sides
-    // to the phase barrier before the normal readiness/bet checks so an actor
-    // reaching zero HP cannot leave the hand parked with the opponent waiting.
-    if (combatState.isAllInShowdown || playerAllIn || opponentAllIn) {
-      const allInState = combatState.isAllInShowdown
-        && combatState.activePlayerId === null
-        && combatState.player.isReady
-        && combatState.opponent.isReady
-        ? combatState
-        : {
-            ...combatState,
-            isAllInShowdown: true,
-            activePlayerId: null,
-            player: { ...combatState.player, isReady: true },
-            opponent: { ...combatState.opponent, isReady: true },
-          };
-      if (allInState !== combatState) {
-        set({ pokerCombatState: allInState });
-      }
+    const bothReady = settled.player.isReady && settled.opponent.isReady;
+    const betsMatched = settled.player.hpCommitted === settled.opponent.hpCommitted;
+    if (settled.isAllInShowdown || (bothReady && betsMatched)) {
       get().advancePokerPhase();
-      return;
     }
-
-    if (!combatState.player.isReady || !combatState.opponent.isReady) {
-      return;
-    }
-
-    const currentBet = combatState.currentBet;
-    const playerHP = combatState.player.hpCommitted;
-    const opponentHP = combatState.opponent.hpCommitted;
-
-    const bothCheckedThisRound = currentBet === 0;
-    
-    const betsMatched = currentBet > 0 
-      ? (playerHP >= currentBet || playerAllIn) && (opponentHP >= currentBet || opponentAllIn)
-      : true;
-    
-    const betsSettled = bothCheckedThisRound || betsMatched;
-    
-    if (!betsSettled) {
-      return;
-    }
-    
-		// An all-in hand has no next betting action. `advancePokerPhase` consumes
-		// the remaining community-card phases recursively (with the guard above)
-		// and lands on RESOLUTION immediately on both peers.
-		get().advancePokerPhase();
   },
 
   applyDirectDamage: (targetPlayerId: 'player' | 'opponent', damage: number, sourceDescription?: string) => {
@@ -2101,15 +1990,9 @@ export const createPokerCombatSlice: StateCreator<
       message: `${sourceDescription || 'Attack'} dealt ${damage} damage to ${target.playerName}`
     });
 
-    const targetIsLethal = target.pet.stats.currentHealth <= 0;
+    const targetIsLethal = struck.transition.before.current > 0 && target.pet.stats.currentHealth === 0;
     const nextState = targetIsLethal && isTimedPokerDecisionPhase(struck.state.phase)
-      ? {
-          ...struck.state,
-          isAllInShowdown: true,
-          activePlayerId: null,
-          player: { ...struck.state.player, isReady: true },
-          opponent: { ...struck.state.opponent, isReady: true },
-        }
+      ? applyLocalPokerTurnClock(closeAllInBetting(struck.state, true))
       : struck.state;
     set({ pokerCombatState: nextState });
 

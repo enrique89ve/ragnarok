@@ -9,6 +9,7 @@ const BASE_PERMISSIONS: ActionPermissions = {
 	isPreForesight: false,
 	hasBetToCall: false,
 	toCall: 0,
+	callAmount: 0,
 	availableHP: 30,
 	minBet: 5,
 	canCheck: true,
@@ -41,11 +42,12 @@ function buttonMarkup(markup: string, action: string): string {
 }
 
 describe('BettingPanel action comprehension contract', () => {
-	it('renders icon-only actions with contextual HP and accessible hover names', () => {
+	it('shows Check in the action slot when there is no HP to call', () => {
 		const markup = renderPanel();
 
 		expect(markup).toContain('data-poker-action="bet"');
-		expect(markup).not.toContain('btn-action-label');
+		expect(markup).toContain('<span class="btn-action-label">Check</span>');
+		expect(buttonMarkup(markup, 'check')).not.toContain('disabled=""');
 		expect(markup).toContain('>All in</button>');
 		expect(markup).toContain('<span class="btn-hp">12</span>');
 		expect(buttonMarkup(markup, 'bet')).toContain('aria-label="Attack (Bet) 12 HP"');
@@ -58,6 +60,7 @@ describe('BettingPanel action comprehension contract', () => {
 		const markup = renderPanel({
 			hasBetToCall: true,
 			toCall: 7,
+			callAmount: 7,
 			canCheck: false,
 			canBet: false,
 			canCall: true,
@@ -67,8 +70,32 @@ describe('BettingPanel action comprehension contract', () => {
 
 		expect(buttonMarkup(markup, 'raise')).toContain('aria-label="Counter (Raise) 19 HP"');
 		expect(buttonMarkup(markup, 'call')).toContain('aria-label="Engage (Call) 7 HP"');
+		expect(markup).toContain('<span class="btn-action-label">Call</span>');
+		expect(markup).not.toContain('<span class="btn-action-label">Check</span>');
 		expect(markup).toContain('<span class="btn-hp">19</span>');
 		expect(markup).toContain('<span class="btn-hp">7</span>');
+	});
+
+	it('shows Check and Raise together for the matched big blind', () => {
+		const markup = renderPanel({ canBet: false, canRaise: true });
+
+		expect(buttonMarkup(markup, 'check')).not.toContain('disabled=""');
+		expect(buttonMarkup(markup, 'raise')).not.toContain('disabled=""');
+		expect(markup).toContain('<span class="btn-action-label">Check</span>');
+		expect(markup).toContain('<span class="btn-action-label">Raise</span>');
+	});
+
+	it('shows only the HP that can be called and accepts a short all-in bet', () => {
+		const shortCall = renderPanel({
+			hasBetToCall: true, toCall: 24, callAmount: 4, availableHP: 0,
+			canBet: false, canCheck: false, canCall: true, maxBetAmount: 0,
+		});
+		const shortBet = renderPanel({ availableHP: 4, maxBetAmount: 4 });
+
+		expect(buttonMarkup(shortCall, 'call')).toContain('aria-label="Engage (Call) 4 HP"');
+		expect(buttonMarkup(shortCall, 'call')).not.toContain('disabled=""');
+		expect(buttonMarkup(shortBet, 'bet')).toContain('aria-label="Attack (Bet) 4 HP"');
+		expect(shortBet).toContain('min="4" max="4"');
 	});
 
 	it('keeps terminal actions grouped before the tactical Frontline action', () => {

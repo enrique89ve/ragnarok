@@ -481,28 +481,6 @@
 	text-transform: uppercase;
 }
 
-.vs-approval-clock {
-	display: flex;
-	align-items: baseline;
-	gap: 0.25rem;
-	min-width: 4.25rem;
-	justify-content: flex-end;
-	color: var(--gold-300);
-	font-family: var(--type-numeric);
-}
-
-.vs-approval-clock span {
-	font-size: 1.8rem;
-	font-weight: 900;
-	line-height: 1;
-}
-
-.vs-approval-clock small {
-	font-size: 0.58rem;
-	font-weight: 800;
-	letter-spacing: 0.12em;
-}
-
 .vs-approval-statuses {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -712,7 +690,7 @@
 		gap: 0.5rem;
 	}
 
-	.vs-approval-clock span {
+	.vs-approval .vs-approval-clock span {
 		font-size: 1.45rem;
 	}
 

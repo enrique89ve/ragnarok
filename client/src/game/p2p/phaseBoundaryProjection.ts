@@ -51,6 +51,7 @@ function canonicalPlayer(player: PlayerCombatState) {
 		holeCards: player.holeCards.map(canonicalPokerCard),
 		currentAction: player.currentAction ?? null,
 		hpCommitted: player.hpCommitted,
+		antePaid: player.antePaid ?? 0,
 		preBlindHealth: player.preBlindHealth,
 		heroArmor: player.heroArmor,
 		statusEffects: player.statusEffects.map((effect) => ({

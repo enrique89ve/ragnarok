@@ -37,6 +37,7 @@ function createPet(id: string, currentHealth = 100, currentStamina = 10): PetDat
 function createCombatState(overrides: Partial<PokerCombatState> = {}): PokerCombatState {
   const state: PokerCombatState = {
     combatId: 'combat-test',
+    handNumber: 0,
     phase: CombatPhase.FAITH,
     player: {
       playerId: 'player-piece',
@@ -258,7 +259,7 @@ describe('poker action intent rules', () => {
     expect(permissions?.waitingForOpponent).toBe(true);
   });
 
-  it('keeps fold open when stamina cannot cover an open call', () => {
+  it('keeps a free HP-funded call and fold open even at zero stamina', () => {
     const base = createCombatState();
     const permissions = getPokerActionPermissions(createCombatState({
       currentBet: 20,
@@ -269,11 +270,40 @@ describe('poker action intent rules', () => {
       },
     }), true);
 
-    expect(permissions?.canCall).toBe(false);
+    expect(permissions?.canCall).toBe(true);
+    expect(permissions?.callAmount).toBe(15);
     expect(permissions?.canCheck).toBe(false);
     expect(permissions?.canRaise).toBe(false);
     expect(permissions?.canFold).toBe(true);
     expect(permissions?.availableHP).toBe(0);
+  });
+
+  it('lets a low-health actor bet only their full stack below the ordinary opening minimum', () => {
+    const base = createCombatState();
+    const combatState = createCombatState({
+      player: { ...base.player, pet: createPet('player-pet', 7) },
+    });
+    const input = { combatState, playerId: base.player.playerId, action: CombatAction.ATTACK };
+    expect(validatePokerActionIntent({ ...input, hpCommitment: 6 })).toMatchObject({
+      ok: false, reason: 'bet_below_minimum',
+    });
+    expect(validatePokerActionIntent({ ...input, hpCommitment: 7 })).toMatchObject({ ok: true });
+    expect(validatePokerActionIntent({ ...input, hpCommitment: 8 })).toMatchObject({
+      ok: false, reason: 'bet_exceeds_capacity',
+    });
+  });
+
+  it('marks a zero HP actor all-in without permitting a positive commitment', () => {
+    const base = createCombatState();
+    const combatState = createCombatState({
+      player: { ...base.player, pet: createPet('player-pet', 0) },
+    });
+    expect(getPokerActionPermissions(combatState)).toMatchObject({
+      isAllIn: true, maxBetAmount: 0, callAmount: 0, canBet: false, canRaise: false,
+    });
+    expect(validatePokerActionIntent({
+      combatState, playerId: base.player.playerId, action: CombatAction.ATTACK, hpCommitment: 1,
+    })).toMatchObject({ ok: false, reason: 'bet_not_allowed' });
   });
 });
 
@@ -342,7 +372,7 @@ describe('poker combat store exploit shields', () => {
         pot: 25,
         player: {
           ...createCombatState().player,
-          pet: createPet('player-pet', 100, 1),
+          pet: createPet('player-pet', 10, 0),
           hpCommitted: 5,
         },
         opponent: {
@@ -358,12 +388,91 @@ describe('poker combat store exploit shields', () => {
 
     const state = useUnifiedCombatStore.getState().pokerCombatState;
     expect(state?.player.hpCommitted).toBe(15);
-    expect(state?.player.pet.stats.currentHealth).toBe(90);
+    expect(state?.player.pet.stats.currentHealth).toBe(0);
     expect(state?.opponent.hpCommitted).toBe(15);
     expect(state?.opponent.pet.stats.currentHealth).toBe(85);
     expect(state?.currentBet).toBe(15);
     expect(state?.pot).toBe(30);
     expect(state?.isAllInShowdown).toBe(true);
+  });
+
+  it('opens a call or fold decision for the other player after a full-stack wager', () => {
+    const base = createCombatState();
+    useUnifiedCombatStore.setState({
+      pokerCombatState: createCombatState({ player: { ...base.player, pet: createPet('player-pet', 24) } }),
+      pokerIsActive: true,
+    });
+    const store = useUnifiedCombatStore.getState();
+    store.performPokerAction('player-piece', CombatAction.ATTACK, 24);
+    store.maybeCloseBettingRound();
+
+    const pending = useUnifiedCombatStore.getState().pokerCombatState;
+    expect(pending).toMatchObject({ phase: CombatPhase.FAITH, activePlayerId: 'opponent-piece', isAllInShowdown: false });
+    expect(getPokerActionPermissions(pending, false)).toMatchObject({
+      callAmount: 24, canCall: true, canFold: true, canRaise: false, canCheck: false,
+    });
+    store.performPokerAction('opponent-piece', CombatAction.ENGAGE);
+    expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+      isAllInShowdown: true,
+      player: { hpCommitted: 24 },
+      opponent: { hpCommitted: 24 },
+    });
+  });
+
+  it('posts blinds through normal mulligan completion and gives the big blind check or raise after a limp', () => {
+    const store = useUnifiedCombatStore.getState();
+    store.initializePokerCombat('player-piece', 'Player', createPet('player-pet'), 'opponent-piece', 'Opponent', createPet('opponent-pet'));
+    store.completeMulligan();
+    const preflop = useUnifiedCombatStore.getState().pokerCombatState;
+    expect(preflop).toMatchObject({
+      phase: CombatPhase.PRE_FLOP, currentBet: 10, pot: 17,
+      player: { hpCommitted: 5 }, opponent: { hpCommitted: 10 },
+    });
+    expect(getPokerActionPermissions(preflop)).toMatchObject({ toCall: 5, canCheck: false });
+    store.performPokerAction('player-piece', CombatAction.ENGAGE);
+    store.maybeCloseBettingRound();
+    const bigBlindOption = useUnifiedCombatStore.getState().pokerCombatState;
+    expect(bigBlindOption).toMatchObject({ phase: CombatPhase.PRE_FLOP, activePlayerId: 'opponent-piece' });
+    expect(getPokerActionPermissions(bigBlindOption, false)).toMatchObject({
+      toCall: 0, canCheck: true, canRaise: true, canBet: false,
+    });
+    store.performPokerAction('opponent-piece', CombatAction.DEFEND);
+    store.maybeCloseBettingRound();
+    expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+      phase: CombatPhase.FAITH, activePlayerId: 'opponent-piece', currentBet: 0, minBet: 10,
+    });
+  });
+
+  it('uses the last full raise as the minimum and resets it on the next street', () => {
+    const store = useUnifiedCombatStore.getState();
+    store.initializePokerCombat('player-piece', 'Player', createPet('player-pet'), 'opponent-piece', 'Opponent', createPet('opponent-pet'), true);
+    store.performPokerAction('player-piece', CombatAction.COUNTER_ATTACK, 24);
+    const pending = useUnifiedCombatStore.getState().pokerCombatState;
+    expect(pending?.minBet).toBe(24);
+    expect(validatePokerActionIntent({
+      combatState: pending, playerId: 'opponent-piece', action: CombatAction.COUNTER_ATTACK, hpCommitment: 23,
+    })).toMatchObject({ ok: false, reason: 'raise_below_minimum' });
+    store.performPokerAction('opponent-piece', CombatAction.ENGAGE);
+    store.maybeCloseBettingRound();
+    expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({ phase: CombatPhase.FAITH, minBet: 10 });
+  });
+
+  it('charges aggression stamina only for the raise increment', () => {
+    const base = createCombatState();
+    useUnifiedCombatStore.setState({
+      pokerCombatState: createCombatState({
+        currentBet: 10,
+        pot: 10,
+        player: { ...base.player, pet: createPet('player-pet', 100, 1) },
+        opponent: { ...base.opponent, pet: createPet('opponent-pet', 90), hpCommitted: 10, isReady: true },
+      }),
+      pokerIsActive: true,
+    });
+    useUnifiedCombatStore.getState().performPokerAction('player-piece', CombatAction.COUNTER_ATTACK, 10);
+    expect(useUnifiedCombatStore.getState().pokerCombatState).toMatchObject({
+      currentBet: 20,
+      player: { hpCommitted: 20, pet: { stats: { currentHealth: 80, currentStamina: 0 } } },
+    });
   });
 
   it('ignores peer turn-clock announcements with inflated duration', () => {
@@ -521,6 +630,68 @@ describe('poker combat store exploit shields', () => {
       receivedAtMs: 2_000_000,
     });
     expect(useUnifiedCombatStore.getState().pokerCombatState?.turnDeadlineAtMs).toBe(1_050_000);
+  });
+});
+
+describe('elemental combat opening', () => {
+  beforeEach(() => {
+    useUnifiedCombatStore.getState().reset();
+  });
+
+  it('grants integer health and armor from the pet element without touching stamina', () => {
+    const fire = createPet('fire-pet', 40, 7);
+    fire.stats.element = 'fire';
+    fire.stats.maxHealth = 40;
+    const earth = createPet('earth-pet', 50, 4);
+    earth.stats.element = 'earth';
+    earth.stats.maxHealth = 50;
+
+    useUnifiedCombatStore.getState().initializePokerCombat(
+      'fire-piece',
+      'Fire',
+      fire,
+      'earth-piece',
+      'Earth',
+      earth,
+    );
+
+    const combat = useUnifiedCombatStore.getState().pokerCombatState;
+    expect(combat?.player.pet.stats.currentHealth).toBe(42);
+    expect(combat?.player.pet.stats.maxHealth).toBe(42);
+    expect(combat?.player.pet.stats.currentStamina).toBe(7);
+    expect(combat?.player.heroArmor).toBe(20);
+    expect(combat?.player.preBlindHealth).toBe(42);
+    expect(combat?.opponent.pet.stats.currentHealth).toBe(50);
+    expect(combat?.opponent.heroArmor).toBe(0);
+    expect(combat?.opponent.pet.stats.currentStamina).toBe(4);
+  });
+});
+
+describe('integer ante', () => {
+  beforeEach(() => {
+    useUnifiedCombatStore.getState().reset();
+  });
+
+  it('posts one dead HP from each player without raising the bet to call', () => {
+    useUnifiedCombatStore.getState().initializePokerCombat(
+      'player-piece',
+      'Player',
+      createPet('player-pet', 40, 8),
+      'opponent-piece',
+      'Opponent',
+      createPet('opponent-pet', 40, 8),
+      false,
+    );
+
+    useUnifiedCombatStore.getState().advancePokerPhase();
+    const combat = useUnifiedCombatStore.getState().pokerCombatState;
+    expect(DEFAULT_BLIND_CONFIG.ante).toBe(1);
+    expect(combat?.currentBet).toBe(DEFAULT_BLIND_CONFIG.bigBlind);
+    expect(combat?.pot).toBe(DEFAULT_BLIND_CONFIG.smallBlind + DEFAULT_BLIND_CONFIG.bigBlind + 2);
+    expect(combat?.player.hpCommitted).toBe(DEFAULT_BLIND_CONFIG.smallBlind);
+    expect(combat?.opponent.hpCommitted).toBe(DEFAULT_BLIND_CONFIG.bigBlind);
+    expect(combat?.player.pet.stats.currentHealth).toBe(40 - DEFAULT_BLIND_CONFIG.smallBlind - 1);
+    expect(combat?.opponent.pet.stats.currentHealth).toBe(40 - DEFAULT_BLIND_CONFIG.bigBlind - 1);
   });
 });
 

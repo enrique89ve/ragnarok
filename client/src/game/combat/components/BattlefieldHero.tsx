@@ -49,6 +49,7 @@ export interface BattlefieldHeroProps {
   onClick?: () => void;
   /** Whether the hero is currently targetable */
   isTargetable?: boolean;
+  isActiveTurn?: boolean;
   /** Whether this is the opponent's hero */
   isOpponent?: boolean;
   /** Array of active secrets */
@@ -90,6 +91,7 @@ export const BattlefieldHero: React.FC<BattlefieldHeroProps> = React.memo(({
   level,
   onClick,
   isTargetable = false,
+  isActiveTurn = false,
   isOpponent = false,
   secrets = [],
   heroClass = 'neutral',
@@ -224,6 +226,7 @@ export const BattlefieldHero: React.FC<BattlefieldHeroProps> = React.memo(({
   return (
     <div
       className={`battlefield-hero-square ${elementClass} ${isOpponent ? 'opponent' : 'player'} ${isTargetable ? 'targetable' : ''} clickable`}
+      data-turn-active={isActiveTurn || undefined}
     >
       {pocketCardsOverlay}
       <div className={`hero-card-wrapper ${damageReaction ? `hero-${damageReaction}` : ''} ${healthPercent <= 20 ? 'hero-critical-hp' : healthPercent <= 40 ? 'hero-low-hp' : ''} ${shakingHero ? 'damage-shake damage-flash' : ''}`}>
@@ -254,6 +257,7 @@ export const BattlefieldHero: React.FC<BattlefieldHeroProps> = React.memo(({
             className="hero-card-details-trigger"
             onClick={handleCardClick}
             aria-haspopup={isTargetable ? undefined : 'dialog'}
+            aria-current={isActiveTurn || undefined}
             aria-label={isTargetable
               ? `Target ${pet.name}`
               : `${isOpponent ? 'View opponent' : 'View'} hero details for ${pet.name}`}

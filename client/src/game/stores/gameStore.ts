@@ -215,6 +215,12 @@ function getPokerCardTimingContext(): PokerCardTimingContext | null {
 		activePlayerId: combatState.activePlayerId,
 		turnId: combatState.turnId,
 		turnDeadlineAtMs: combatState.turnDeadlineAtMs,
+		elementAttackBonus: combatState.player.elementBuff?.hasAdvantage
+			? combatState.player.elementBuff.attackBonus
+			: 0,
+		opponentElementAttackBonus: combatState.opponent.elementBuff?.hasAdvantage
+			? combatState.opponent.elementBuff.attackBonus
+			: 0,
 	};
 }
 

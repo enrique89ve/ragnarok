@@ -5,6 +5,7 @@ import { useGameStore } from '../../stores/gameStore';
 import { PIECE_COLOR_BY_TYPE } from './pieceVisuals';
 import { PieceGlyph } from './PieceGlyph';
 import { ChessHealthIcon } from './ChessIconsSVG';
+import { DecisionCountdown } from '../DecisionCountdown';
 import './VSScreen.css';
 import type { PokerEntryApprovalView } from '../../p2p/usePokerEntryApproval';
 import {
@@ -215,10 +216,7 @@ function PokerEntryApprovalPanel({ approval }: Readonly<{ approval: PokerEntryAp
           <span className="vs-approval-kicker">POKER READY CHECK</span>
           <h2 id="vs-approval-title">{statusCopy}</h2>
         </div>
-        <div className="vs-approval-clock" role="timer" aria-label={`${approval.secondsRemaining} seconds remaining`}>
-          <span>{approval.secondsRemaining}</span>
-          <small>SEC</small>
-        </div>
+        <DecisionCountdown secondsRemaining={approval.secondsRemaining} className="vs-approval-clock" />
       </div>
       <div className="vs-approval-statuses" aria-label="Player approval status">
         <span className={approval.localReady ? 'is-ready' : 'is-pending'}>

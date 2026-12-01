@@ -317,7 +317,7 @@ export function buildPetDataFromChessPiece(input: BuildPetDataInput): PetData {
     petClass,
     stats: {
       ...baseStats,
-      element: 'neutral',
+      element: piece.element,
       currentHealth: piece.health,
       maxHealth: piece.maxHealth,
       maxStamina,

@@ -12,6 +12,7 @@ export interface ActionPermissions {
   isPreForesight: boolean;
   hasBetToCall: boolean;
   toCall: number;
+  callAmount: number;
   availableHP: number;
   minBet: number;
   canCheck: boolean;
@@ -21,6 +22,8 @@ export interface ActionPermissions {
   canFold: boolean;
   maxBetAmount: number;
   isAllIn: boolean;
+  isMaxWagerAllIn: boolean;
+  hasOpeningBet: boolean;
   isMyTurnToAct: boolean;
   waitingForOpponent: boolean;
 }
@@ -70,10 +73,13 @@ type PokerActionValidator = (context: PokerActionValidationContext) => PokerActi
 type PokerStakeContext = {
   readonly hasBetToCall: boolean;
   readonly toCall: number;
+  readonly callAmount: number;
   readonly availableHP: number;
   readonly minBet: number;
   readonly maxBetAmount: number;
   readonly isAllIn: boolean;
+  readonly isMaxWagerAllIn: boolean;
+  readonly hasOpeningBet: boolean;
 };
 
 type PokerActionFlags = {
@@ -111,10 +117,12 @@ export function getPokerActionPermissions(
   if (!combatState) return null;
 
   const actor = isPlayer ? combatState.player : combatState.opponent;
-  const isResolution = combatState.phase === CombatPhase.RESOLUTION;
+  const other = isPlayer ? combatState.opponent : combatState.player;
+  const isActionable = BETTING_PHASES.has(combatState.phase)
+    && !combatState.foldWinner && !combatState.isAllInShowdown;
   const stake = getPokerStakeContext(combatState, actor);
-  const actions = getPokerActionFlags(stake, isResolution);
-  const turn = getPokerTurnFlags(combatState, actor, isResolution);
+  const actions = getPokerActionFlags(stake, isActionable, other.pet.stats.currentHealth > 0);
+  const turn = getPokerTurnFlags(combatState, actor, isActionable);
 
   return {
 		isPreForesight: combatState.phase === CombatPhase.PRE_FLOP,
@@ -200,33 +208,41 @@ function getActorSide(combatState: PokerCombatState, playerId: string): 'player'
   return null;
 }
 
-function getPokerStakeContext(combatState: PokerCombatState, actor: PlayerCombatState): PokerStakeContext {
+function getPokerStakeContext(
+  combatState: PokerCombatState,
+  actor: PlayerCombatState,
+): PokerStakeContext {
   const minBet = combatState.minBet || 10;
   const toCall = Math.max(0, combatState.currentBet - actor.hpCommitted);
   const hasBetToCall = toCall > 0;
   const actorCurrentHP = Math.max(0, actor.pet.stats.currentHealth);
   const actorStaminaCap = Math.max(0, actor.pet.stats.currentStamina) * 10;
   const availableHP = Math.min(actorCurrentHP, actorStaminaCap);
-  const actualCallAmount = Math.min(toCall, availableHP);
+  const callAmount = Math.min(toCall, actorCurrentHP);
+  const maxBetAmount = Math.min(Math.max(0, actorCurrentHP - toCall), actorStaminaCap);
 
   return {
     minBet,
     toCall,
     hasBetToCall,
+    callAmount,
     availableHP,
-    maxBetAmount: hasBetToCall ? Math.max(0, availableHP - toCall) : availableHP,
-    isAllIn: actualCallAmount < toCall,
+    maxBetAmount,
+    isAllIn: actorCurrentHP === 0 || (hasBetToCall && callAmount === actorCurrentHP),
+    isMaxWagerAllIn: maxBetAmount > 0 && maxBetAmount + toCall === actorCurrentHP,
+    hasOpeningBet: combatState.currentBet > 0,
   };
 }
 
-function getPokerActionFlags(stake: PokerStakeContext, isResolution: boolean): PokerActionFlags {
-  const canAct = !isResolution;
+function getPokerActionFlags(stake: PokerStakeContext, canAct: boolean, opponentCanMatchMore: boolean): PokerActionFlags {
+  const canWager = canAct && opponentCanMatchMore
+    && (stake.maxBetAmount >= stake.minBet || stake.isMaxWagerAllIn);
 
   return {
     canCheck: canAct && !stake.hasBetToCall,
-    canBet: canAct && !stake.hasBetToCall && stake.availableHP >= stake.minBet,
-    canCall: canAct && stake.hasBetToCall && stake.availableHP > 0,
-    canRaise: canAct && stake.hasBetToCall && stake.toCall + stake.minBet <= stake.availableHP,
+    canBet: canWager && !stake.hasOpeningBet,
+    canCall: canAct && stake.hasBetToCall,
+    canRaise: canWager && stake.hasOpeningBet,
     canFold: canAct && stake.hasBetToCall,
   };
 }
@@ -234,14 +250,13 @@ function getPokerActionFlags(stake: PokerStakeContext, isResolution: boolean): P
 function getPokerTurnFlags(
   combatState: PokerCombatState,
   actor: PlayerCombatState,
-  isResolution: boolean,
+  isActionable: boolean,
 ): PokerTurnFlags {
-  const isResolved = isResolution || Boolean(combatState.foldWinner);
   const hasActiveActor = combatState.activePlayerId !== null;
 
   return {
-    isMyTurnToAct: !isResolved && !actor.isReady && combatState.activePlayerId === actor.playerId,
-    waitingForOpponent: !isResolved && hasActiveActor && combatState.activePlayerId !== actor.playerId,
+    isMyTurnToAct: isActionable && !actor.isReady && combatState.activePlayerId === actor.playerId,
+    waitingForOpponent: isActionable && hasActiveActor && combatState.activePlayerId !== actor.playerId,
   };
 }
 
@@ -254,15 +269,15 @@ function parseHpCommitment(value: number | undefined): number | undefined | null
 function validateAttack({ permissions, hpCommitment }: PokerActionValidationContext): PokerActionValidationResult {
   if (hpCommitment === undefined) return reject('malformed_hp_commitment', permissions);
   if (!permissions.canBet || permissions.hasBetToCall) return reject('bet_not_allowed', permissions);
-  if (hpCommitment < permissions.minBet) return reject('bet_below_minimum', permissions);
+  if (hpCommitment < Math.min(permissions.minBet, permissions.maxBetAmount)) return reject('bet_below_minimum', permissions);
   if (hpCommitment > permissions.maxBetAmount) return reject('bet_exceeds_capacity', permissions);
   return accept(permissions, hpCommitment);
 }
 
 function validateRaise({ permissions, hpCommitment }: PokerActionValidationContext): PokerActionValidationResult {
   if (hpCommitment === undefined) return reject('malformed_hp_commitment', permissions);
-  if (!permissions.canRaise || !permissions.hasBetToCall) return reject('raise_not_allowed', permissions);
-  if (hpCommitment < permissions.minBet) return reject('raise_below_minimum', permissions);
+  if (!permissions.canRaise) return reject('raise_not_allowed', permissions);
+  if (hpCommitment < Math.min(permissions.minBet, permissions.maxBetAmount)) return reject('raise_below_minimum', permissions);
   if (hpCommitment > permissions.maxBetAmount) return reject('raise_exceeds_capacity', permissions);
   return accept(permissions, hpCommitment);
 }
